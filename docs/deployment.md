@@ -466,10 +466,16 @@ Installed the build from commit `82b3495` on ArchDell, YogaArch, Karry, Rain and
 Jackson-Arch, SHA-256
 `2410c49bdccdebdc27c3d5b8578a8f359746d436a19f48ef9689b682390355e1`.
 Jackson-Arch was still on its September 10 build; the others were on October 30's.
-Only the binary was replaced: hooks, credentials and service units are unchanged.
+This step replaced only the binary, not hooks, credentials or service units.
 The previous binary is `~/.local/bin/ai-agents.before-background-fix.20261214`.
 
 All five services restarted on the new binary with empty queues. The Rust
 reporter integration tests passed against this release build. Identification was
 tested with a process executed from a versioned path, not with a real Claude
 background session.
+
+Registered missing hooks the same day: Codex on ArchDell and Rain, whose
+`~/.codex` had been recreated without `hooks.json`, and Claude on Jackson-Arch,
+previously Codex only. An end-only hook run through each registered command
+reached the collector with nothing left queued. The saved Codex hook approvals
+on ArchDell and Rain match Karry's.

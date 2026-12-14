@@ -12,22 +12,25 @@ All machines are x86-64 Linux, run as user `wooparadog`, and use
 
 | Machine | Installation ID | Reporter build | Claude hooks | Codex hooks | Runs after logout | Network |
 | --- | --- | --- | --- | --- | --- | --- |
-| ArchDell | `desktop` | `2410c49bdccd` | Yes | **No** | No | Proxy, from `reconcile.env` |
+| ArchDell | `desktop` | `2410c49bdccd` | Yes | Yes | No | Proxy, from `reconcile.env` |
 | Karry | `karry` | `2410c49bdccd` | Yes | Yes | Yes | Proxy, from `reporter-network.env` and `proxy_url` |
-| Rain | `rain` | `2410c49bdccd` | Yes | **No** | Yes | Direct |
+| Rain | `rain` | `2410c49bdccd` | Yes | Yes | Yes | Direct |
 | YogaArch | `yoga-arch` | `2410c49bdccd` | Yes | Yes | No | Direct |
-| Jackson-Arch | `jackson-arch` | `2410c49bdccd` | **No** | Yes | Yes | Direct |
+| Jackson-Arch | `jackson-arch` | `2410c49bdccd` | Yes | Yes | Yes | Direct |
 
 The build is the start of the binary's SHA-256. "Runs after logout" is systemd
 user lingering. Network files are in `~/.config/ai-agents/`.
 
-Known gaps:
+Recreating `~/.codex` removes `hooks.json` even when `config.toml` is carried
+over, and Codex sessions then silently stop being reported. This happened on
+Rain and ArchDell in December. To register hooks again without touching the
+service or credentials, run from a checkout:
 
-- Codex sessions on ArchDell and Rain are not reported, because neither has a
-  `~/.codex/hooks.json`. Rain's was restored on October 15 and is missing again.
-  Run the installer with `--agent codex --service` to register the hooks.
-- Claude sessions on Jackson-Arch are not reported. It was deliberately set up
-  for Codex only; use `--agent claude --service` to add Claude.
+```sh
+python3 reporters/rust/install.py --binary ~/.local/bin/ai-agents --agent codex
+```
+
+Use `--agent claude` for Claude Code.
 
 ## Viewers
 
