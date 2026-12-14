@@ -3,6 +3,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -79,6 +80,15 @@ class ReporterTest(unittest.TestCase):
         self.assertEqual(events[1]['sequence'], events[0]['sequence']+1)
         self.assertNotIn('SECRET', json.dumps(events))
         self.assertEqual((self.dir/'config/write.token').stat().st_mode & 0o777, 0o600)
+    def test_background_claude_session_is_identified_by_its_versioned_binary(self):
+        agent=self.dir/'share/claude/versions/2.1.345';agent.parent.mkdir(parents=True)
+        shutil.copy(shutil.which('sh'),agent)
+        (self.dir/'payload.json').write_text(json.dumps({'session_id':'background'}))
+        script=self.dir/'session.sh'
+        script.write_text(f'"{ROOT}/reporter.sh" hook claude UserPromptSubmit <"{self.dir}/payload.json"\necho $$\n')
+        session=int(subprocess.run([str(agent),str(script)],env=self.env,text=True,capture_output=True,check=True).stdout)
+        [event]=[e for path,body in self.requests if path=='/v1/events' for e in body['events']]
+        self.assertEqual(event['data']['pid'],session)
     def test_offline_retry_keeps_identity_and_hook_returns(self):
         self.status = 503
         before=time.monotonic()

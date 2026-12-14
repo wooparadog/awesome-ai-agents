@@ -43,6 +43,10 @@ find_pid() {
   while [ "${p:-0}" -gt 1 ] && [ "$i" -lt 12 ]; do
     comm=$(cat "/proc/$p/comm" 2>/dev/null || true)
     case $comm in claude*|codex*) printf '%s' "$p"; return ;; esac
+    # Claude background sessions are named after their versioned executable.
+    case $(readlink "/proc/$p/exe" 2>/dev/null || true) in
+      */claude/versions/*) printf '%s' "$p"; return ;;
+    esac
     p=$(sed 's/^.*) //' "/proc/$p/stat" 2>/dev/null | awk '{print $2}')
     i=$((i+1))
   done

@@ -5,6 +5,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -326,6 +327,25 @@ class DaemonTest(unittest.TestCase):
         self.command('reconcile')
         self.wait(lambda:len(diagnostics('usage coverage issue cleared'))==2)
         self.assertEqual(diagnostics('usage coverage issue cleared')[1]['reason'],'outside_retention')
+
+    def test_background_claude_session_is_identified_by_its_versioned_binary(self):
+        # Background sessions execute the versioned file directly, so both the
+        # session and its host are named after the version instead of "claude".
+        agent=self.dir/'share/claude/versions/2.1.345';agent.parent.mkdir(parents=True)
+        shutil.copy(shutil.which('sh'),agent)
+        (self.dir/'payload.json').write_text(json.dumps({'session_id':'background'}))
+        (self.dir/'session.sh').write_text(f'"{BIN}" hook claude UserPromptSubmit <"{self.dir}/payload.json"\necho $$\nread _\n')
+        (self.dir/'host.sh').write_text(f'"{agent}" "{self.dir}/session.sh"\ntrue\n')
+        host=subprocess.Popen([str(agent),str(self.dir/'host.sh')],env=self.env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        try:
+            session=int(host.stdout.readline())
+            self.assertNotEqual(session,host.pid)
+            self.start();self.drain()
+            [event]=self.events()
+            self.assertEqual(event['data']['pid'],session,'the session, not its host process')
+            self.wait(lambda:any(r['run_id']==event['run_id'] for path,body in self.requests if path=='/v1/presence' for r in body['runs']))
+        finally:
+            host.communicate('\n')
 
     def test_unidentified_run_is_superseded_when_its_session_resumes(self):
         self.orphan_hook('UserPromptSubmit',sid='resumed')

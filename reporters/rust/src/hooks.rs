@@ -5,6 +5,7 @@ use std::{
     fs,
     io::{self, Read},
     os::unix::net::UnixDatagram,
+    path::Path,
 };
 
 pub fn process(pid: u64) -> Option<(String, u64)> {
@@ -14,6 +15,17 @@ pub fn process(pid: u64) -> Option<(String, u64)> {
     let start = fields.get(19)?;
     let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
     Some((format!("{}:{pid}:{start}", boot.trim()), parent))
+}
+// Claude background sessions execute .../claude/versions/<version> directly, so
+// the kernel names the process after the version, for example "2.1.345".
+fn versioned_claude(exe: &Path) -> bool {
+    exe.parent()
+        .is_some_and(|dir| dir.ends_with("claude/versions"))
+}
+fn is_agent(pid: u64, comm: &str) -> bool {
+    comm.starts_with("codex")
+        || comm.starts_with("claude")
+        || fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| versioned_claude(&exe))
 }
 // Returns the nearest agent ancestor, or 0 with the command names that were
 // walked so an unidentified hook can be diagnosed locally.
@@ -29,7 +41,7 @@ pub fn ancestor() -> (u64, Vec<String>) {
             break;
         }
         let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-        if comm.starts_with("codex") || comm.starts_with("claude") {
+        if is_agent(pid, &comm) {
             return (pid, chain);
         }
         chain.push(comm.trim_end().to_owned());
