@@ -3,6 +3,7 @@
 The collector uses [ai.wooparadog.info](https://ai.wooparadog.info), with
 [ai-agents-collector.stdimg.workers.dev](https://ai-agents-collector.stdimg.workers.dev) as an alias.
 All application endpoints require authentication; opening the URL without a token returns 401.
+For the machines that report to it, see [installations](installations.md).
 
 | Resource | Value |
 | --- | --- |
@@ -452,3 +453,23 @@ and the Codex hook file were preserved; Claude's backup is
 `~/.claude/settings.json.bak.20261015161310`. Both agents use the same running
 reporter service and installation credential. Direct end-only hook delivery was
 verified with no queued or quarantined records afterward.
+
+
+## Background session identification rollout (2026-12-14)
+
+Claude background sessions execute `.../claude/versions/<version>` directly, so
+their process is named after the version and hooks could not identify it. They
+were listed as unverified until the six-hour idle limit. ArchDell had logged 16
+such sessions since the October 30 build started recording ancestry.
+
+Installed the build from commit `82b3495` on ArchDell, YogaArch, Karry, Rain and
+Jackson-Arch, SHA-256
+`2410c49bdccdebdc27c3d5b8578a8f359746d436a19f48ef9689b682390355e1`.
+Jackson-Arch was still on its September 10 build; the others were on October 30's.
+Only the binary was replaced: hooks, credentials and service units are unchanged.
+The previous binary is `~/.local/bin/ai-agents.before-background-fix.20261214`.
+
+All five services restarted on the new binary with empty queues. The Rust
+reporter integration tests passed against this release build. Identification was
+tested with a process executed from a versioned path, not with a real Claude
+background session.
