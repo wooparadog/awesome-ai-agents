@@ -479,3 +479,21 @@ Registered missing hooks the same day: Codex on ArchDell and Rain, whose
 previously Codex only. An end-only hook run through each registered command
 reached the collector with nothing left queued. The saved Codex hook approvals
 on ArchDell and Rain match Karry's.
+
+
+## tmux window highlighting rollout (2026-12-23)
+
+Installed the build from commit `69d3cfb` on ArchDell, Karry, Rain and YogaArch,
+SHA-256 `ed41a5776b29bbdc199cda644aeaacef95e69eba26fa44a72ee5de68ab27129b`, and
+registered the optional [tmux hooks](tmux.md) for both agents. Jackson-Arch was
+powered off and keeps its December 14 build.
+
+Existing reporter hooks were rewritten unchanged; on ArchDell their position, on
+which Codex trust depends, was compared with the backup. The added Codex hooks
+need approval through `/hooks` on each machine. Each `~/.tmux.conf.local` loads
+`~/.config/tmux/ai-agents.conf` and has the highlight in both window formats;
+running tmux servers were updated in place.
+
+All four services run the new binary with empty queues. The previous binary is
+`~/.local/bin/ai-agents.before-tmux.20261223`, and the tmux configuration backup
+is `~/.tmux.conf.local.bak.20261223`.
