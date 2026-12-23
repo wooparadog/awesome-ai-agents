@@ -131,6 +131,10 @@ pub fn help() {
             "Configure a collector and its write credential",
         ),
         ("hook AGENT EVENT", "Accept a native hook payload on stdin"),
+        (
+            "tmux-hook AGENT EVENT",
+            "Mark this tmux pane from a hook payload on stdin",
+        ),
     ] {
         println!("  {command:<34} {description}")
     }

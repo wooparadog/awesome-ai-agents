@@ -29,13 +29,24 @@ CLAUDE_EVENTS = [
 # Codex has no Notification event, and caps the SessionEnd hook timeout at 3s.
 CODEX_EVENTS = ["SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop", "SessionEnd"]
 
+# Optional tmux window highlighting. These need tool completion events to learn
+# that a permission request was answered, so they are registered only on request.
+TMUX_EVENTS = {
+    "claude": ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "PostToolBatch",
+               "SubagentStop", "Interrupt", "Stop", "StopFailure", "SessionEnd"],
+    "codex": ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse",
+              "SubagentStop", "Interrupt", "Stop", "SessionEnd"],
+}
+# Codex allows an Interrupt or SessionEnd hook at most 3s.
+TMUX_TIMEOUT = 3
+
 CLAUDE_SETTINGS = os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude") + "/settings.json")
 CODEX_HOOKS = os.path.expanduser(os.environ.get("CODEX_HOME", "~/.codex") + "/hooks.json")
 
 
-def command(agent, event):
+def command(agent, event, action="hook"):
     return (f"AI_AGENTS_CONFIG_DIR={shlex.quote(CONFIG_DIR)} AI_AGENTS_STATE_DIR={shlex.quote(STATE_DIR)} "
-            f"{shlex.quote(BINARY)} hook {agent} {event}")
+            f"{shlex.quote(BINARY)} {action} {agent} {event}")
 
 
 # Matched by shape rather than by absolute path, so a moved checkout is
@@ -44,8 +55,17 @@ OURS = re.compile(r"(^|/)hook\.sh['\"]?\s+(claude|codex)\s+\S+\s*$")
 
 
 
+TMUX = re.compile(r"(^|[/\s])ai-agents['\"]?\s+tmux-hook\s+(claude|codex)\s+\S+\s*$")
+
+
 def ours(command):
-    return bool(OURS.search(command) or re.search(r"(^|[/\s])ai-agents['\"]?\s+hook\s+(claude|codex)\s+\S+\s*$", command))
+    return bool(OURS.search(command) or TMUX.search(command)
+                or re.search(r"(^|[/\s])ai-agents['\"]?\s+hook\s+(claude|codex)\s+\S+\s*$", command))
+
+
+def has_tmux(config):
+    return any(TMUX.search(hook.get("command", ""))
+               for entries in config.get("hooks", {}).values() for entry in entries for hook in entry.get("hooks", []))
 
 def is_ours(entry):
     """True for a hook entry this script wrote."""
@@ -65,23 +85,25 @@ def strip_ours(entries):
     return result
 
 
-def merge(config, agent, events, timeout):
+def merge(config, agent, events, timeout, tmux=False):
+    config = strip(config)
     hooks = config.setdefault("hooks", {})
-    for event in events:
-        entries = strip_ours(hooks.get(event, []))
-        entries.append({"hooks": [{"type": "command", "command": command(agent, event), "timeout": timeout}]})
-        hooks[event] = entries
+    # Codex trusts a hook by its position too, so the reporter always goes first.
+    for action, names, limit in (("hook", events, timeout), ("tmux-hook", TMUX_EVENTS[agent] if tmux else [], TMUX_TIMEOUT)):
+        for event in names:
+            hooks.setdefault(event, []).append(
+                {"hooks": [{"type": "command", "command": command(agent, event, action), "timeout": limit}]})
     return config
 
 
-def strip(config, events):
+def strip(config):
     hooks = config.get("hooks", {})
-    for event in events:
-        remaining = strip_ours(hooks.get(event, []))
+    for event in list(hooks):
+        remaining = strip_ours(hooks[event])
         if remaining:
             hooks[event] = remaining
         else:
-            hooks.pop(event, None)
+            hooks.pop(event)
     if not hooks:
         config.pop("hooks", None)
     return config
@@ -136,6 +158,8 @@ def main():
     parser.add_argument("--bin-dir", default=os.path.expanduser("~/.local/bin"))
     parser.add_argument("--agent", choices=("all", "claude", "codex"), default="all")
     parser.add_argument("--service", action="store_true", help="install one user service and retire legacy timer/path units")
+    parser.add_argument("--tmux", action=argparse.BooleanOptionalAction,
+                        help="add or remove the tmux window highlighting hooks; an existing choice is kept by default")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--uninstall", action="store_true")
     parser.add_argument("--cloud-url")
@@ -159,7 +183,7 @@ def main():
         if args.agent not in ("all",agent):
             continue
         config = load(path)
-        updates.append((path, strip(config,events) if args.uninstall else merge(config,agent,events,timeout)))
+        updates.append((path, strip(config) if args.uninstall else merge(config,agent,events,timeout,has_tmux(config) if args.tmux is None else args.tmux)))
     unit_dir = os.path.join(os.environ.get("XDG_CONFIG_HOME",os.path.expanduser("~/.config")), "systemd/user")
     service = "ai-agents.service"
     override_file = os.path.join(unit_dir, service+".d", "00-installer-paths.conf")

@@ -1,7 +1,7 @@
 use crate::{
     hooks,
     store::{self, Paths},
-    usage,
+    tmux, usage,
 };
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -777,6 +777,8 @@ pub async fn run(paths: Paths) -> Result<()> {
         }
         if Instant::now() >= next_reconcile {
             engine.begin_scan()?;
+            // Presentation only: a failure must not affect reporting.
+            let _ = tmux::reconcile(&paths);
             next_reconcile = Instant::now() + RECONCILE;
             store::write(
                 &paths.state.join("daemon-status.json"),

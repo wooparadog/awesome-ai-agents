@@ -29,6 +29,9 @@ clients display the shared state and need no access to agent processes or transc
 3. Run `ai-agents web` and open its login link for the [web panel](clients/web/README.md),
    or [connect the AwesomeWM client](clients/awesomewm/README.md).
 
+If you run agents in tmux, you can also
+[highlight the windows that need attention](docs/tmux.md).
+
 Each reporter gets an installation-bound write token. Viewers use separate read
 tokens. The reporter spools events during outages, retries with stable IDs, and
 sends process observations separately from lifecycle history. Prompts, generated

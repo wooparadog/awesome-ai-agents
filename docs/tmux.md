@@ -1,0 +1,113 @@
+# Highlight tmux windows that need attention
+
+Optional, and local to one machine. When Claude Code or Codex runs in a tmux pane,
+the window's label shows whether it needs you, even in a background window.
+
+| Session state | `@ai_agent` on the pane | Supplied label style |
+| --- | --- | --- |
+| Waiting for permission, or for an answer to a question | `permission` | Yellow, bold, blinking where supported |
+| Turn finished, waiting for your next prompt | `finished` | Green |
+| Working, or no agent | unset | Your theme |
+
+In a window with several panes, permission outranks finished. Visiting a window
+clears nothing: the highlight follows the request, not your focus.
+
+It needs the [Rust reporter](../reporters/rust/README.md) on Linux and tmux 3.0 or
+newer (tested with 3.8a). The legacy shell reporter does not support it.
+
+## Set up
+
+1. Register the extra hooks. Existing hooks are preserved, and later installer runs
+   keep this choice. Add `--binary` if you use a prebuilt binary, and `--service` to
+   restart the daemon on the new version:
+
+   ```sh
+   python3 reporters/rust/install.py --tmux
+   ```
+
+   Restart open agent sessions. Codex asks you to trust the added hooks; review them
+   with `/hooks`. They do nothing until trusted.
+
+2. Copy the styles and load them from `~/.tmux.conf`:
+
+   ```sh
+   mkdir -p ~/.config/tmux
+   cp reporters/rust/tmux/ai-agents.conf ~/.config/tmux/ai-agents.conf
+   ```
+
+   ```tmux
+   source-file ~/.config/tmux/ai-agents.conf
+   ```
+
+3. That file changes no format. Put `#{E:@ai_agents_style}` in yours, where the
+   highlight should begin:
+
+   ```tmux
+   set -g window-status-format '#{E:@ai_agents_style}#I:#W#F'
+   set -g window-status-current-format '#{E:@ai_agents_style}#I:#W#F'
+   ```
+
+   With [Oh my tmux!](https://github.com/gpakosz/.tmux), edit `.tmux.conf.local` instead:
+
+   ```sh
+   tmux_conf_theme_window_status_format="#{E:@ai_agents_style}#I #W"
+   tmux_conf_theme_window_status_current_format="#{E:@ai_agents_style}#I #W"
+   ```
+
+4. Reload tmux with `tmux source-file ~/.tmux.conf`.
+
+## Customize
+
+Set either style after the `source-file` line. Escape nothing; these are plain
+[tmux styles](https://man.openbsd.org/tmux#STYLES):
+
+```tmux
+set -g @ai_agents_permission_style '#[fg=black,bg=yellow]'
+set -g @ai_agents_finished_style '#[fg=cyan]'
+```
+
+To show text instead, test the pane option yourself. `#{P:...}` joins it over the
+window's panes:
+
+```tmux
+#{?#{m:*permission*,#{P:#{@ai_agent}}},(!),}
+```
+
+Bell and activity alerts are untouched. Their styles still apply, except where the
+highlight sets the same attribute.
+
+## How a request is cleared
+
+Each request is tracked by session, by the Claude subagent or Codex turn that asked,
+and by tool call, so answering one never hides another.
+
+| What happened | Claude Code | Codex |
+| --- | --- | --- |
+| Approved, and the tool completed | `PostToolUse` | `PostToolUse` |
+| Refused | `Interrupt`, or `PostToolBatch` when refused with feedback or in a subagent | `Interrupt` |
+| Turn over, next prompt, or exit | `Stop`, `StopFailure`, `SubagentStop`, `UserPromptSubmit`, `SessionEnd` | `Stop`, `SubagentStop`, `UserPromptSubmit`, `SessionEnd` |
+
+If an agent is killed without a `SessionEnd`, the daemon clears its pane at its next
+30-second check. Without a running daemon, the next hook in that pane does.
+
+## Limits
+
+- **Neither CLI reports the moment of approval.** The highlight clears when the
+  approved tool completes, so it stays during a long-running command.
+- Only an agent running inside the pane is marked. Codex sessions hosted by its shared
+  background server and Claude background sessions have no pane of their own.
+- A pane on another machine, reached through SSH, is not marked in your local tmux.
+
+The hooks print nothing, always succeed, and give up after about two seconds if tmux
+does not answer. They never decide a permission request. State is kept in the
+reporter's private state directory, with a digest in place of each tool call, and is
+never uploaded.
+
+## Remove
+
+```sh
+python3 reporters/rust/install.py --no-tmux
+```
+
+Then remove the `source-file` line and `#{E:@ai_agents_style}` from your tmux
+configuration. A full `--uninstall` removes these hooks too.

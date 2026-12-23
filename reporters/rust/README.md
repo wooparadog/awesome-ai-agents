@@ -48,6 +48,9 @@ prebuilt binary; `--bin-dir` changes its destination. Build for the destination
 machine's architecture and libc. A collector configuration or all three cloud
 options are required. Use loopback HTTP only for local development.
 
+`--tmux` also registers hooks that [highlight tmux windows](../../docs/tmux.md) whose
+agent needs attention. Later runs keep that choice; `--no-tmux` removes them.
+
 `--service` installs **one** `ai-agents.service` and disables the old reconciliation
 timer, upload path watcher, and their services. The installer copies the shared
 [service unit](systemd/ai-agents.service) from this repository. Its `%h` paths work

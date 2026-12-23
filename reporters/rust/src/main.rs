@@ -2,6 +2,7 @@ mod cli;
 mod daemon;
 mod hooks;
 mod store;
+mod tmux;
 mod usage;
 use anyhow::{Result, bail};
 use serde_json::json;
@@ -13,6 +14,12 @@ fn main() {
     if args.get(1).is_some_and(|s| s == "hook") {
         if args.len() == 4 {
             let _ = Paths::environment().and_then(|p| hooks::report(&p, &args[2], &args[3]));
+        }
+        return;
+    }
+    if args.get(1).is_some_and(|s| s == "tmux-hook") {
+        if args.len() == 4 {
+            let _ = Paths::environment().and_then(|p| tmux::hook(&p, &args[2], &args[3]));
         }
         return;
     }

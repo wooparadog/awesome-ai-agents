@@ -89,6 +89,31 @@ class InstallerTest(unittest.TestCase):
             self.assertFalse(override.exists())
             self.assertTrue(network.exists())
 
+    def test_tmux_hooks_are_opt_in_kept_on_upgrade_and_removable(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            config=root/'config';config.mkdir();(config/'config.json').write_text('{}')
+            binary=root/'source';binary.write_text('binary');binary.chmod(0o755)
+            claude=root/'claude.json';codex=root/'codex.json'
+            other={'hooks':[{'type':'command','command':'other-tool'}]}
+            for path in (claude,codex):path.write_text(json.dumps({'hooks':{'PostToolUse':[other]}}))
+            env={'AI_AGENTS_CONFIG_DIR':str(config),'AI_AGENTS_STATE_DIR':str(root/'state')}
+            def install(*extra):
+                args=['install.py','--binary',str(binary),'--bin-dir',str(root/'bin'),*extra]
+                with patch.dict(os.environ,env),patch.object(module.time,'strftime',return_value='backup'),patch.object(module.sys,'argv',args),patch.object(module,'CLAUDE_SETTINGS',str(claude)),patch.object(module,'CODEX_HOOKS',str(codex)),redirect_stdout(io.StringIO()):module.main()
+                return [json.loads(p.read_text())['hooks'] for p in (claude,codex)]
+            plain=install()
+            self.assertNotIn('tmux-hook',json.dumps(plain))
+            tmux=install('--tmux')
+            for agent,before,after in zip(('claude','codex'),plain,tmux):
+                self.assertEqual({e for e,groups in after.items() if 'tmux-hook' in json.dumps(groups)},set(module.TMUX_EVENTS[agent]))
+                # Existing groups keep their position, on which Codex trust depends.
+                for event,groups in before.items():self.assertEqual(after[event][:len(groups)],groups)
+            self.assertEqual(install(),tmux,'an upgrade keeps the choice')
+            self.assertEqual(install('--no-tmux'),plain)
+            install('--tmux')
+            self.assertEqual(install('--uninstall'),[{'PostToolUse':[other]}]*2)
+
     def test_missing_service_asset_fails_before_installation(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);binary=root/'binary';binary.write_text('binary');binary.chmod(0o755)
