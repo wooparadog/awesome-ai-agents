@@ -486,7 +486,7 @@ on ArchDell and Rain match Karry's.
 Installed the build from commit `69d3cfb` on ArchDell, Karry, Rain and YogaArch,
 SHA-256 `ed41a5776b29bbdc199cda644aeaacef95e69eba26fa44a72ee5de68ab27129b`, and
 registered the optional [tmux hooks](tmux.md) for both agents. Jackson-Arch was
-powered off and keeps its December 14 build.
+powered off and was updated later, as described below.
 
 Existing reporter hooks were rewritten unchanged; on ArchDell their position, on
 which Codex trust depends, was compared with the backup. The added Codex hooks
@@ -502,3 +502,7 @@ Later that day, the same four machines were set to name windows after their agen
 session: `~/.config/tmux/ai-agents-names.conf`, loaded from `~/.tmux.conf.local`,
 whose previous version is `~/.tmux.conf.local.bak.20261223-names`. This changed no
 binary, hook or service.
+
+Jackson-Arch was started later the same day and got the same build, hooks and
+both tmux files, with the same backup names. Its service runs the new binary, and
+its existing hooks for both agents kept their content and position.

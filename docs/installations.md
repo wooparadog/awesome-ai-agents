@@ -1,7 +1,7 @@
 # Installations
 
 Every machine that reports to the [hosted collector](deployment.md), checked on
-2026-12-23, except Jackson-Arch, which was off and last checked on 2026-12-14. [deployment.md](deployment.md) keeps the dated rollout history; this
+2026-12-23. [deployment.md](deployment.md) keeps the dated rollout history; this
 page describes the current state, so update it with every reporter rollout.
 Connection details are private and are not recorded here.
 
@@ -16,16 +16,14 @@ All machines are x86-64 Linux, run as user `wooparadog`, and use
 | Karry | `karry` | `ed41a5776b29` | Yes | Yes | Yes | Yes | Proxy, from `reporter-network.env` and `proxy_url` |
 | Rain | `rain` | `ed41a5776b29` | Yes | Yes | Yes | Yes | Direct |
 | YogaArch | `yoga-arch` | `ed41a5776b29` | Yes | Yes | Yes | No | Direct |
-| Jackson-Arch | `jackson-arch` | `2410c49bdccd` | Yes | Yes | No | Yes | Direct |
+| Jackson-Arch | `jackson-arch` | `ed41a5776b29` | Yes | Yes | Yes | Yes | Direct |
 
 The build is the start of the binary's SHA-256. "Runs after logout" is systemd
 user lingering. Network files are in `~/.config/ai-agents/`. "tmux highlight" is
 [window highlighting](tmux.md): the `--tmux` hooks, `~/.config/tmux/ai-agents.conf`,
 and the window formats in `~/.tmux.conf.local`.
-The same machines also [name windows after their session](tmux.md#name-windows-after-their-session)
+All machines also [name windows after their session](tmux.md#name-windows-after-their-session)
 through `~/.config/tmux/ai-agents-names.conf`.
-
-Jackson-Arch still needs the current build, `--tmux`, and both tmux files.
 
 Recreating `~/.codex` removes `hooks.json` even when `config.toml` is carried
 over, and Codex sessions then silently stop being reported. This happened on
@@ -54,8 +52,7 @@ recreated file has no earlier choice to keep.
 | `2410c49bdccd` | `82b3495` | Identify Claude background sessions by their versioned executable |
 | `e25dea2605b8` | `0a7e9c4` | End runs whose agent process was never identified (2026-10-30) |
 
-The previous binary is `~/.local/bin/ai-agents.before-tmux.20261223`, or
-`ai-agents.before-background-fix.20261214` on Jackson-Arch.
+The previous binary is `~/.local/bin/ai-agents.before-tmux.20261223`.
 
 ## Check a machine
 
