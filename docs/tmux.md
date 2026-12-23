@@ -76,6 +76,31 @@ window's panes:
 Bell and activity alerts are untouched. Their styles still apply, except where the
 highlight sets the same attribute.
 
+## Name windows after their session
+
+Separately optional, and it needs no hooks. Claude Code and Codex publish the session
+name as the pane title; this makes tmux use it as the window name, so `claude` becomes
+`prod-watch` in the status line, `choose-tree`, and anything else that shows `#W`:
+
+```sh
+cp reporters/rust/tmux/ai-agents-names.conf ~/.config/tmux/ai-agents-names.conf
+```
+
+```tmux
+source-file ~/.config/tmux/ai-agents-names.conf
+```
+
+- Windows you named yourself keep that name. To hand one back to tmux, run
+  `tmux set-option -wu automatic-rename` in it.
+- tmux updates a name when its pane next prints something, so idle windows change late.
+- The name follows the active pane, while the highlight covers every pane.
+- Names are cut at 24 columns. Before a session has a name, the program name is shown.
+- Session names, and at first Codex's raw prompt, become visible wherever `#W` is,
+  including your terminal's title. Scripts can no longer target a window as `claude`.
+- An agent on another machine or behind a wrapper is not recognized.
+
+To undo it, remove the line and run `tmux set-option -gu automatic-rename-format`.
+
 ## How a request is cleared
 
 Each request is tracked by session, by the Claude subagent or Codex turn that asked,

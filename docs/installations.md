@@ -22,8 +22,10 @@ The build is the start of the binary's SHA-256. "Runs after logout" is systemd
 user lingering. Network files are in `~/.config/ai-agents/`. "tmux highlight" is
 [window highlighting](tmux.md): the `--tmux` hooks, `~/.config/tmux/ai-agents.conf`,
 and the window formats in `~/.tmux.conf.local`.
+The same machines also [name windows after their session](tmux.md#name-windows-after-their-session)
+through `~/.config/tmux/ai-agents-names.conf`.
 
-Jackson-Arch still needs the current build and `--tmux`.
+Jackson-Arch still needs the current build, `--tmux`, and both tmux files.
 
 Recreating `~/.codex` removes `hooks.json` even when `config.toml` is carried
 over, and Codex sessions then silently stop being reported. This happened on

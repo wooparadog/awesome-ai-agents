@@ -497,3 +497,8 @@ running tmux servers were updated in place.
 All four services run the new binary with empty queues. The previous binary is
 `~/.local/bin/ai-agents.before-tmux.20261223`, and the tmux configuration backup
 is `~/.tmux.conf.local.bak.20261223`.
+
+Later that day, the same four machines were set to name windows after their agent
+session: `~/.config/tmux/ai-agents-names.conf`, loaded from `~/.tmux.conf.local`,
+whose previous version is `~/.tmux.conf.local.bak.20261223-names`. This changed no
+binary, hook or service.

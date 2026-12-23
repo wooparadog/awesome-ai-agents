@@ -26,6 +26,7 @@ class TmuxTest(unittest.TestCase):
         self.daemon = None
         self.count = 0
         self.tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'test', '-n', 'idle', 'cat')
+        self.tmux('set-option', '-g', 'default-shell', shutil.which('sh'))
         self.tmux('source-file', str(ROOT/'tmux/ai-agents.conf'))
     def tearDown(self):
         if self.daemon:
@@ -43,7 +44,8 @@ class TmuxTest(unittest.TestCase):
         script = self.dir/f'{name}.sh'
         script.write_text(f'exec 3<>"{fifo}"\nwhile IFS= read -r line <&3; do eval "$line"; done\n')
         # An enclosing shell stands in for the prompt the agent was started from.
-        run = f'"{binary}" "{script}"; cat'
+        # Job control makes the agent the foreground program, as tmux reports it.
+        run = f'set -m; "{binary}" "{script}"; cat'
         where = ['split-window', '-d', '-t', f'test:{split}'] if split else ['new-window', '-d', '-t', 'test', '-n', name]
         pane = self.tmux(*where, '-P', '-F', '#{pane_id}', run)
         self.agents[name] = (kind, fifo, pane)
@@ -118,6 +120,35 @@ class TmuxTest(unittest.TestCase):
         self.assertIn(FINISHED+'one', self.tmux('display-message', '-p', '#{E:status-format[0]}'))
         self.tmux('kill-pane', '-t', closing)
         self.assertEqual(self.style('one'), '')
+
+    def test_windows_are_named_after_the_session(self):
+        self.tmux('source-file', str(ROOT/'tmux/ai-agents-names.conf'))
+        name = lambda pane: self.tmux('display-message', '-p', '-t', pane, '#{window_name}')
+        def titled(agent, title, expected):
+            (self.dir/'title').write_text(f'\033]2;{title}\033\\')
+            self.shell(agent, f'cat "{self.dir}/title"')
+            self.wait(lambda: name(self.agents[agent][2]) == expected)
+        for kind in ('claude', 'codex'):
+            pane = self.agent(kind, kind)
+            # new-window -n counts as a name of the user's own.
+            titled(kind, 'ignored', kind)
+            self.tmux('set-option', '-w', '-t', pane, 'automatic-rename', 'on')
+            titled(kind, 'prod-watch', 'prod-watch')
+            titled(kind, '\u2733 one', 'one')
+            titled(kind, '\u280f two words', 'two words')
+            titled(kind, '\u2733 修复 登录 bug', '修复 登录 bug')
+            titled(kind, '\u2733 a, b: #1 {c}', 'a, b: #1 {c}')
+            titled(kind, '\u2733 '+'x'*30, 'x'*24+'…')
+            titled(kind, self.tmux('display-message', '-p', '#{host}'), kind)
+        titled('claude', '\u2733 a | b', 'a | b')
+        titled('codex', '\u280f Explain trees | folder', 'Explain trees')
+        # Codex leaves its title behind, so the name must follow the program.
+        with open(self.agents['codex'][1], 'w') as fifo: fifo.write('exit\n')
+        # tmux re-evaluates names on output, which a returning prompt produces.
+        codex = self.agents['codex'][2]
+        self.wait(lambda: self.tmux('display-message', '-p', '-t', codex, '#{pane_current_command}') == 'cat')
+        self.tmux('send-keys', '-t', codex, 'prompt', 'Enter')
+        self.wait(lambda: name(codex) == 'cat')
 
     def test_killed_agent_is_cleared_by_the_daemon(self):
         token = self.dir/'token'; token.write_text('id.'+'a'*43)
