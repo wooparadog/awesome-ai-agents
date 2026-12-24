@@ -577,8 +577,12 @@ its `rows_written` is what D1 now pays for usage.
 
 These steps, a resumed session, a Worker restart, the five-minute flush and the return
 below were rehearsed against local Workers with the installed reporter and the AwesomeWM
-client. They have not been run on Cloudflare. Copying 20,000 records took two calls of
-at most 30 D1 queries.
+client, and on 2026-12-24 on Cloudflare with a separate Worker and database, since
+deleted. There, 550 records were copied within five seconds of the deployment (28 ms of
+CPU), 39 new records then cost D1 one flush of 8 rows, and the old Worker spent 45 rows on
+3 records. A copy of 20,000 records, two calls of at most 30 D1 queries, ran only locally.
+Right after either deployment some snapshots log `usage_buffer_unavailable`, because the
+object still runs the other version; they use the totals in D1 and need no action.
 
 If the Durable Object ever exhausts its own daily quota, uploads wait in the reporters
 and snapshots fall back to the totals in D1. Viewers that are already open keep their
