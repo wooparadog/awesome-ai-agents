@@ -1,5 +1,6 @@
 mod claude;
 mod cli;
+mod codex;
 mod daemon;
 mod hooks;
 mod store;

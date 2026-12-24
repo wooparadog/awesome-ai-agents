@@ -172,6 +172,24 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(len(self.events()),events)
         self.assertNotIn('SECRET',json.dumps(self.requests))
 
+    def test_reports_codex_names_only_after_a_rename(self):
+        index=self.dir/'codex/session_index.jsonl'; index.parent.mkdir(parents=True,exist_ok=True)
+        def name(value):
+            with index.open('a') as f: f.write(json.dumps({'id':'session','thread_name':value})+'\n')
+        def presence():
+            return [b for p,b in self.requests if p=='/v1/presence' and b['runs']]
+        name('Summary of a SECRET prompt')
+        self.start()
+        self.hook('UserPromptSubmit')
+        self.drain()
+        self.wait(lambda:presence())
+        self.assertIsNone(presence()[-1]['runs'][0]['name'])
+        self.command('reconcile'); time.sleep(.3)
+        name('codex-review')
+        self.command('reconcile')
+        self.wait(lambda:presence()[-1]['runs'][0]['name']=='codex-review')
+        self.assertNotIn('SECRET',json.dumps(self.requests))
+
     def test_slow_network_does_not_block_hooks(self):
         self.delay = 1.5
         self.start()

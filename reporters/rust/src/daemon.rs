@@ -1,5 +1,5 @@
 use crate::{
-    claude, hooks,
+    claude, codex, hooks,
     store::{self, Paths},
     tmux, usage,
 };
@@ -85,6 +85,13 @@ struct Engine {
     codex_subagents: usage::CodexSubagents,
     last_presence: Value,
     presence_cycle: Value,
+}
+fn session_name(run: &Value) -> Option<String> {
+    match run["agent"].as_str()? {
+        "claude" => claude::session_name(run),
+        "codex" => codex::session_name(run),
+        _ => None,
+    }
 }
 fn presence_due(previous: &Value, summary: &Value, now: u64, live: bool) -> bool {
     previous["summary"] != *summary
@@ -457,7 +464,7 @@ impl Engine {
             let run = store::read(&path)?;
             if let Some(last) = reported.iter().find(|r| r["run_id"] == run["run_id"])
                 && hooks::live(&run)
-                && last["name"].as_str() != claude::session_name(&run).as_deref()
+                && last["name"].as_str() != session_name(&run).as_deref()
             {
                 return Ok(true);
             }
@@ -471,7 +478,7 @@ impl Engine {
         for path in store::files(&self.paths.state.join("runs"))? {
             let run = store::read(&path)?;
             if hooks::live(&run) {
-                let name = claude::session_name(&run);
+                let name = session_name(&run);
                 candidates.push((path, run, name));
             }
         }

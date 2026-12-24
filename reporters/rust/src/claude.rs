@@ -16,9 +16,6 @@ pub fn status_file(pid: u64) -> PathBuf {
 }
 /// The name the user gave this run's session with /rename.
 pub fn session_name(run: &Value) -> Option<String> {
-    if run["agent"] != "claude" {
-        return None;
-    }
     let status = store::read(&status_file(run["pid"].as_u64()?)).ok()?;
     chosen_name(run, &status)
 }
@@ -34,8 +31,10 @@ fn chosen_name(run: &Value, status: &Value) -> Option<String> {
     if status["nameSource"] != "user" {
         return None;
     }
-    let name: String = status["name"]
-        .as_str()?
+    clean_name(status["name"].as_str()?)
+}
+pub fn clean_name(name: &str) -> Option<String> {
+    let name: String = name
         .chars()
         .filter(|c| !c.is_control())
         .take(NAME_CHARS)

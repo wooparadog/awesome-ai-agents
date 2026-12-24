@@ -96,7 +96,12 @@ flowchart LR
   `~/.claude/sessions/<pid>.json`. The daemon looks every 30 seconds, so a rename shows
   up without any activity. Names that Claude generated are not sent, because they
   summarize the conversation. Claude Code does not document this file: if it changes,
-  names disappear and everything else keeps working. Codex sessions have no name.
+  names disappear and everything else keeps working.
+- For Codex, reads `/rename` names from `~/.codex/session_index.jsonl`, also undocumented.
+  Codex titles an unnamed session itself and does not mark which names you chose, so only
+  a name that replaced an earlier one is sent. If you rename a session before Codex has
+  titled it, rename it once more. A title that an agent changes with Codex's own
+  `set_thread_title` tool looks the same as a rename.
 - The daemon uses [Tokio's current-thread runtime](https://docs.rs/tokio/latest/tokio/runtime/), one reusable HTTP client, and one
   request in flight. Slow network requests do not block hook intake. It sleeps
   between local wakeups and deadlines rather than polling a work queue continuously.

@@ -1,4 +1,7 @@
-use crate::store::{self, Paths};
+use crate::{
+    codex,
+    store::{self, Paths},
+};
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::{
@@ -134,11 +137,7 @@ pub fn parse(
     Some(record)
 }
 fn codex_directories() -> Vec<PathBuf> {
-    let home = std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex")
-        });
+    let home = codex::home();
     vec![home.join("archived_sessions"), home.join("sessions")]
 }
 /// Codex subagents write their own transcripts, which name the session they belong to.
