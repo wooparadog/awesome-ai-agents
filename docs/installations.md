@@ -12,11 +12,11 @@ All machines are x86-64 Linux, run as user `wooparadog`, and use
 
 | Machine | Installation ID | Reporter build | Claude hooks | Codex hooks | tmux highlight | Runs after logout | Network |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ArchDell | `desktop` | `46c407e3c226` | Yes | Yes | Yes | No | Proxy, from `reconcile.env` |
-| Karry | `karry` | `46c407e3c226` | Yes | Yes | Yes | Yes | Proxy, from `reporter-network.env` and `proxy_url` |
-| Rain | `rain` | `46c407e3c226` | Yes | Yes | Yes | Yes | Direct |
-| YogaArch | `yoga-arch` | `46c407e3c226` | Yes | Yes | Yes | No | Direct |
-| Jackson-Arch | `jackson-arch` | `46c407e3c226` | Yes | Yes | Yes | Yes | Direct |
+| ArchDell | `desktop` | `aaf243a845a8` | Yes | Yes | Yes | No | Proxy, from `reconcile.env` |
+| Karry | `karry` | `aaf243a845a8` | Yes | Yes | Yes | Yes | Proxy, from `reporter-network.env` and `proxy_url` |
+| Rain | `rain` | `aaf243a845a8` | Yes | Yes | Yes | Yes | Direct |
+| YogaArch | `yoga-arch` | `aaf243a845a8` | Yes | Yes | Yes | No | Direct |
+| Jackson-Arch | `jackson-arch` | `aaf243a845a8` | Yes | Yes | Yes | Yes | Direct |
 
 The build is the start of the binary's SHA-256. "Runs after logout" is systemd
 user lingering. Network files are in `~/.config/ai-agents/`. "tmux highlight" is
@@ -51,6 +51,7 @@ recreated file has no earlier choice to keep.
 
 | Build | Commit | Change |
 | --- | --- | --- |
+| `aaf243a845a8` | `433727c` | Count Codex subagent usage |
 | `46c407e3c226` | `77b4c79` | Count Claude subagent usage; show names given with `/rename` (`f587874`) |
 | `d9cb87ff23e8` | `12ed567` | Clear highlights as soon as a Claude prompt is answered |
 | `f2c2b2317e7e` | `cdb3b8a` | Clear highlights for prompts answered without a hook |

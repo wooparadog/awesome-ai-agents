@@ -547,3 +547,9 @@ session names from `f587874`. This step replaced only the binary; the previous o
 usage from the last seven days. Before the rollout, the build was run against copies of
 ArchDell's transcripts for that week with a local collector: 24,149 requests became 543
 records, with totals matching an independent count to within 0.02%.
+
+Comparing the live totals with `ccusage` afterwards showed that Codex subagents were also
+missing. All five machines now run the build from commit `433727c`, SHA-256
+`aaf243a845a8c5fa5de2e33974e4d6f8e9f6bd77e5bbb5fb7eed10ce0d03405f`. Three combined Haiku 5.5
+records accepted by the old Worker instance had lost `prompt_tokens` and used the
+long-prompt price; the field was restored and they were repriced.
