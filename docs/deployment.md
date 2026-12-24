@@ -575,6 +575,15 @@ uploads return 503 and are retried. The copy writes about one Durable Object row
 retained record, once. Check `usage_flush_cost` in the Worker logs a few minutes later:
 its `rows_written` is what D1 now pays for usage.
 
+These steps, a resumed session, a Worker restart, the five-minute flush and the return
+below were rehearsed against local Workers with the installed reporter and the AwesomeWM
+client. They have not been run on Cloudflare. Copying 20,000 records took two calls of
+at most 30 D1 queries.
+
+If the Durable Object ever exhausts its own daily quota, uploads wait in the reporters
+and snapshots fall back to the totals in D1. Viewers that are already open keep their
+last state until the reset, because the fallback has a lower revision; new ones load it.
+
 The copied D1 records expire over the following seven days at the previous cost of about
 six rows each, so the full saving shows only after that.
 

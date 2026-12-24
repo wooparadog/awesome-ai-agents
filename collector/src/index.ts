@@ -143,7 +143,9 @@ export default {
     } catch (error) {
       const quota =
         error instanceof Error &&
-        /exceeded .*(?:D1's|Durable Objects) free tier/i.test(error.message);
+        // D1 and Durable Objects have separate quotas that reset together. The
+        // wording for Durable Objects is not documented, so match both loosely.
+        /exceeded\b.*\bfree tier/i.test(error.message);
       const conflict =
         error instanceof Error &&
         /(?:event|execution|run|usage) conflict/.test(error.message);
