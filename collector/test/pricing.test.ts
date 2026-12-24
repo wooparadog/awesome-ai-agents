@@ -1,5 +1,9 @@
 import { env } from "cloudflare:workers";
-import { applyD1Migrations } from "cloudflare:test";
+import {
+  applyD1Migrations,
+  evictDurableObject,
+  runInDurableObject,
+} from "cloudflare:test";
 import { beforeAll, expect, it } from "vitest";
 import {
   catalog,
@@ -9,7 +13,6 @@ import {
 } from "../src/pricing";
 import { summarize, snapshot } from "../src/snapshot";
 import { ingest, usage } from "../src/ingest";
-import { reprice } from "../src/reprice";
 import type { Identity } from "../src/auth";
 declare const TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
 beforeAll(async () => {
@@ -283,13 +286,21 @@ it("reprices retained contributions and resumed runs once, enriching metadata wi
     counters: { input: 300000, output: 1000 },
   };
   await usage(env, who, { records: [row, { ...row, run_id: "pricing-b" }] });
-  // Simulate a migrated record with no rate in the old catalog.
-  await env.DB.prepare(
-    "UPDATE usage_records SET resolved_rates='{}',pricing_version='' WHERE workspace_id='pricing'",
-  ).run();
+  // Simulate evidence stored before the catalog had this price.
+  const stub = env.SUBSCRIPTIONS.getByName("pricing");
+  await runInDurableObject(stub, async (_instance, state) => {
+    const sql = state.storage.sql;
+    sql.exec("UPDATE usage_evidence SET rates='{}'");
+    sql.exec("UPDATE usage_buckets SET rates='{}'");
+    sql.exec(
+      "UPDATE usage_state SET json=json_set(json,'$.catalog','older','$.flushed',0)",
+    );
+  });
+  await evictDurableObject(stub);
   expect((await snapshot(env, "pricing")).cost.codex.priced).toBe(false);
-  expect(await reprice(env)).toBe(1);
-  expect(await reprice(env)).toBe(0);
+  const workspace = { id: "pricing", revision: 0, reset_at: 0 };
+  expect((await stub.maintainUsage(workspace)).repriced).toBe(1);
+  expect((await stub.maintainUsage(workspace)).repriced).toBe(0);
   const base = await snapshot(env, "pricing");
   expect(base.cost.codex).toMatchObject({
     tokens: 301000,
@@ -302,10 +313,8 @@ it("reprices retained contributions and resumed runs once, enriching metadata wi
   await usage(env, who, {
     records: [{ ...row, pricing: { ...direct, service_tier: "fast" } }],
   });
-  expect(await reprice(env)).toBe(1);
   expect((await snapshot(env, "pricing")).cost.codex.dollars).toBeCloseTo(6.09);
   await usage(env, who, { records: [row] }); // Older outbox cannot erase metadata.
-  expect(await reprice(env)).toBe(0);
   expect((await snapshot(env, "pricing")).cost.codex.tokens).toBe(301000);
   await expect(
     usage(env, who, { records: [{ ...row, pricing: direct }] }),
@@ -526,67 +535,6 @@ async function opusWorkspace(workspace: string) {
     });
   return { who, runs };
 }
-const statistics = async (workspace: string) =>
-  (
-    await env.DB.prepare(
-      `SELECT run_id,rates,input,output,cache_read,cache_write_1h,records FROM usage_rollups
-      WHERE workspace_id=? ORDER BY run_id,rates`,
-    )
-      .bind(workspace)
-      .all()
-  ).results;
-
-it.each(["one shared", "a second"])(
-  "migration 0021 reprices Opus 5.6 exactly like the repricer, with %s billing context",
-  async (contexts) => {
-    const workspace = contexts === "a second" ? "bulk-mixed" : "bulk";
-    const { who, runs } = await opusWorkspace(workspace);
-    const at = (run: string) => ({ run_id: run });
-    // Usage from before the price was added...
-    await usage(env, who, {
-      records: [
-        opus(workspace + 1, at(runs[0])),
-        opus(workspace + 2, at(runs[0])),
-        opus(workspace + 2, at(runs[1])),
-        ...(contexts === "a second"
-          ? [
-              opus(workspace + 3, {
-                ...at(runs[0]),
-                pricing: { service_tier: "standard", speed: "fast" },
-              }),
-            ]
-          : []),
-      ],
-    });
-    const priced = await statistics(workspace);
-    await env.DB.prepare(
-      "UPDATE usage_records SET resolved_rates='{}',pricing_version='2026-11-18' WHERE workspace_id=?",
-    )
-      .bind(workspace)
-      .run();
-    expect((await snapshot(env, workspace)).cost.claude.priced).toBe(false);
-    // ...and a record that arrived between the deployment and the migration.
-    await usage(env, who, { records: [opus(workspace + 4, at(runs[1]))] });
-    const migration = TEST_MIGRATIONS.find((m) => m.name.startsWith("0021_"))!;
-    await env.DB.batch(migration.queries.map((q) => env.DB.prepare(q)));
-    const queued = await reprice(env);
-    expect(queued).toBe(contexts === "a second" ? 3 : 0);
-    const cost = (await snapshot(env, workspace)).cost.claude;
-    expect(cost.priced).toBe(true);
-    const each = (10 * 4 + 1000 * 20 + 5000 * 0.2 + 70 * 8) / 1e6;
-    expect(cost.dollars).toBeCloseTo(
-      each * (contexts === "a second" ? 5 : 3),
-      12,
-    );
-    // Removing the late record leaves exactly the originally priced statistics.
-    await env.DB.prepare(
-      "DELETE FROM usage_contributions WHERE workspace_id=? AND id=(SELECT id FROM usage_records WHERE workspace_id=? AND native_record_id=?)",
-    )
-      .bind(workspace, workspace, workspace + 4)
-      .run();
-    expect(await statistics(workspace)).toEqual(priced);
-  },
-);
 it("counts subagent usage without changing the session's displayed model", async () => {
   const { who, runs } = await opusWorkspace("subagents");
   const at = { run_id: runs[0] };

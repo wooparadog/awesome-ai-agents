@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { subscriptionIdentity, type Identity } from "./auth";
+import { UsageStore, type UsageInput, type Workspace } from "./usage-store";
 type Attachment = {
   token: string;
   deadline: number;
@@ -9,8 +10,10 @@ type Attachment = {
 };
 type Pending = { workspace: string; revision: number };
 export class Subscriptions extends DurableObject<Env> {
+  private usage: UsageStore;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.usage = new UsageStore(ctx.storage, env);
     this.ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong"),
     );
@@ -40,7 +43,32 @@ export class Subscriptions extends DurableObject<Env> {
     server.send(JSON.stringify({ type: "ready", protocol_version: 1 }));
     return new Response(null, { status: 101, webSocket: client });
   }
-  async publish(workspace: string, revision: number): Promise<void> {
+  async recordUsage(workspace: Workspace, records: UsageInput[]) {
+    const result = await this.usage.record(workspace, records);
+    // Also after an unchanged retry: the first attempt may have stopped before this.
+    if (result && !result.conflict) await this.announce(workspace.id);
+    await this.schedule();
+    return result;
+  }
+  async pendingUsage(workspace: Workspace, from: number, to: number) {
+    return this.usage.pending(workspace, from, to);
+  }
+  async maintainUsage(workspace: Workspace, now?: number) {
+    const result = await this.usage.maintain(workspace, now);
+    if (result.repriced) await this.announce(workspace.id);
+    await this.schedule();
+    return result;
+  }
+  async flushUsage(): Promise<void> {
+    await this.usage.flush();
+    await this.schedule();
+  }
+  async publish(workspace: string, d1Revision: number): Promise<void> {
+    this.usage.revision(d1Revision);
+    await this.announce(workspace);
+  }
+  private async announce(workspace: string): Promise<void> {
+    const revision = this.usage.revision();
     // New subscribers always fetch an authorized snapshot. There is no message
     // to persist or alarm to schedule when nobody is listening.
     if (
@@ -143,11 +171,18 @@ export class Subscriptions extends DurableObject<Env> {
       const retry = await this.ctx.storage.get<{ at: number }>("retry");
       next = Math.min(next, Math.max(Date.now() + 1000, retry?.at || 0));
     }
-    if (next < Infinity)
-      await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 100));
-    else await this.ctx.storage.deleteAlarm();
+    next = Math.min(next, this.usage.wakeAt());
+    const alarm = await this.ctx.storage.getAlarm();
+    if (next === Infinity) {
+      if (alarm !== null) await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    // Setting an alarm is a written row, so keep one that is already right.
+    next = Math.max(next, Date.now() + 100);
+    if (alarm !== next) await this.ctx.storage.setAlarm(next);
   }
   async alarm(): Promise<void> {
+    if (this.usage.wakeAt() <= Date.now()) await this.usage.flush();
     for (const ws of this.ctx.getWebSockets()) {
       if ((ws.deserializeAttachment() as Attachment).deadline <= Date.now())
         ws.close(4001, "reauthenticate");

@@ -1,8 +1,4 @@
-// pricing_pending (migration 0013) is required: without the hint SQLite picks
-// usage_expiry and reads every retained record each hour. INDEXED BY fails
-// loudly instead of silently scanning if that index is ever removed.
-export const pendingPricingProbe =
-  "SELECT 1 FROM usage_records INDEXED BY pricing_pending WHERE archived=0 AND pricing_version='' LIMIT 1";
+// Usage evidence that predates the Durable Object expires from D1 here as well.
 // Detailed evidence is only needed for a bounded retry/correction window. Daily
 // totals survive pruning; cleanup never reconstructs history or subtracts totals.
 export async function retain(env: Env, now = Date.now()): Promise<void> {
@@ -10,8 +6,6 @@ export async function retain(env: Env, now = Date.now()): Promise<void> {
     "SELECT ready FROM statistics_state WHERE id=1",
   ).first<{ ready: number }>();
   if (!state?.ready) return;
-  // Finish repricing retained evidence before it can be frozen or deleted.
-  if (await env.DB.prepare(pendingPricingProbe).first()) return;
   const claim = await env.DB.prepare(
     `INSERT INTO maintenance_runs(id,last_run) VALUES('compact',?)
     ON CONFLICT(id) DO UPDATE SET last_run=excluded.last_run WHERE last_run<=?`,

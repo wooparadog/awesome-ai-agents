@@ -1,12 +1,15 @@
-import { usageQuery } from "./legacy-query";
 import { env } from "cloudflare:workers";
-import { applyD1Migrations } from "cloudflare:test";
+import {
+  applyD1Migrations,
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { beforeAll, expect, it, vi } from "vitest";
 import { ingest, usage } from "../src/ingest";
-import { dayBounds, snapshot, statisticsQueries } from "../src/snapshot";
-import { pendingPricingProbe, retain } from "../src/retention";
-import { pendingPrices } from "../src/reprice";
-import { catalog, resolveRates } from "../src/pricing";
+import { snapshot } from "../src/snapshot";
+import { publishPending } from "../src/subscriptions";
+import { retain } from "../src/retention";
 import type { Identity } from "../src/auth";
 declare const TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
 beforeAll(async () => {
@@ -139,168 +142,306 @@ it("acknowledges expired replay without storing or recounting it", async () => {
     ignored: [stale.native_record_id],
   });
   expect((await snapshot(env, workspace)).cost.codex.available).toBe(false);
-  expect(
-    (
-      await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM usage_records WHERE workspace_id=?",
-      )
-        .bind(workspace)
-        .first<{ n: number }>()
-    )?.n,
-  ).toBe(0);
+  await runInDurableObject(
+    env.SUBSCRIPTIONS.getByName(workspace),
+    (_instance, state) =>
+      expect(
+        state.storage.sql.exec("SELECT id FROM usage_evidence").toArray(),
+      ).toEqual([]),
+  );
 });
-it("bounds statistic reads independently of detailed history size", async () => {
-  const { workspace, who } = await setup();
-  const now = Date.now(),
-    [from, to] = dayBounds(now, "Asia/Singapore");
-  await usage(env, who, {
-    records: [record(workspace, `${workspace}-seed`, now)],
-  });
-  const baseline = await env.DB.batch(
-    statisticsQueries(env, workspace, from, to),
-  );
-  const baselineReads = baseline.reduce((n, r) => n + r.meta.rows_read, 0);
-  for (let offset = 0; offset < 5000; offset += 100) {
-    const batch: D1PreparedStatement[] = [];
-    for (let i = offset; i < offset + 100; i++) {
-      const id = `${workspace}-bulk-${i}`;
-      batch.push(
-        env.DB.prepare(
-          `INSERT INTO usage_records(workspace_id,id,installation_id,agent,provider,native_record_id,stream_id,counter_epoch,model,
-        occurred_at,received_at,measurement_kind,input,output,cache_read,cache_write_5m,cache_write_1h,payload_hash,day_start,day_end,resolved_rates,pricing_version)
-        VALUES(?,?,'machine','codex','openai',?,?,'responses-v1','gpt-6-astra',?,?,'delta',80,5,20,0,0,?,?,?,?,?)`,
-        ).bind(
-          workspace,
-          id,
-          id,
-          workspace,
-          now,
-          now,
-          id,
-          from,
-          to,
-          JSON.stringify(
-            resolveRates(
-              "openai",
-              "gpt-6-astra",
-              "delta",
-              { input: 80, output: 5, cache_read: 20 },
-              {},
-              now,
-            ),
-          ),
-          catalog.version,
-        ),
-      );
-      batch.push(
-        env.DB.prepare(
-          "INSERT INTO usage_observations(workspace_id,usage_id,run_id) VALUES(?,?,?)",
-        ).bind(workspace, id, workspace),
-      );
-    }
-    await env.DB.batch(batch);
-  }
-  const measured = await env.DB.batch(
-    statisticsQueries(env, workspace, from, to),
-  );
-  const reads = measured.reduce((n, r) => n + r.meta.rows_read, 0);
-  const legacy = await env.DB.prepare(usageQuery)
-    .bind(workspace, from, to)
-    .all();
-  console.log(
-    JSON.stringify({
-      benchmark: "5001 usage records, one active run",
-      before_rows_read: legacy.meta.rows_read,
-      after_rows_read: reads,
-      baseline_rows_read: baselineReads,
-    }),
-  );
-  expect({ legacy_rows_read: legacy.meta.rows_read, compact_rows_read: reads })
-    .toMatchInlineSnapshot(`
-    {
-      "compact_rows_read": 4,
-      "legacy_rows_read": 170036,
-    }
-  `);
-  expect(reads).toBeLessThanOrEqual(baselineReads + 4);
-  expect(reads).toBeLessThan(50);
-  expect(legacy.meta.rows_read).toBeGreaterThan(reads * 100);
+async function logged<T>(event: string, work: () => Promise<T>) {
   const logs = vi.spyOn(console, "info").mockImplementation(() => {});
-  const current = await snapshot(env, workspace);
-  const readCost = logs.mock.calls
+  await work();
+  const found = logs.mock.calls
     .map(([text]) => JSON.parse(String(text)))
-    .find((entry) => entry.event === "snapshot_read_cost");
+    .filter((entry) => entry.event === event);
   logs.mockRestore();
-  expect(current.cost.codex.tokens).toBe(5001 * 105);
-  expect(readCost.rows_read).toBeLessThan(50);
-  expect(readCost).toMatchInlineSnapshot(`
+  return found;
+}
+it("bounds snapshot reads independently of detailed history size", async () => {
+  const { workspace, who } = await setup();
+  const now = Date.now();
+  const send = (from: number, count: number) =>
+    usage(env, who, {
+      records: Array.from({ length: count }, (_, i) =>
+        record(workspace, `${workspace}-${from + i}`, now),
+      ),
+    });
+  await send(0, 1);
+  const [small] = await logged("snapshot_read_cost", () =>
+    snapshot(env, workspace),
+  );
+  for (let i = 0; i < 40; i++) await send(1 + i * 50, 50);
+  const [buffered] = await logged("snapshot_read_cost", () =>
+    snapshot(env, workspace),
+  );
+  expect(buffered).toEqual(small);
+  await env.SUBSCRIPTIONS.getByName(workspace).flushUsage();
+  let current: Awaited<ReturnType<typeof snapshot>>;
+  const [stored] = await logged(
+    "snapshot_read_cost",
+    async () => (current = await snapshot(env, workspace)),
+  );
+  expect(current!.cost.codex.tokens).toBe(2001 * 105);
+  expect(stored).toMatchInlineSnapshot(`
     {
+      "buffer_rows_read": 0,
       "event": "snapshot_read_cost",
-      "rows_read": 10,
+      "rows_read": 9,
       "statistics_buckets": 2,
     }
   `);
-  let cleanupReads = 0;
-  const measuredDb = new Proxy(env.DB, {
-    get(target, key) {
-      if (key === "batch")
-        return async (statements: D1PreparedStatement[]) => {
-          const results = await target.batch(statements);
-          cleanupReads += results.reduce((sum, r) => sum + r.meta.rows_read, 0);
-          return results;
-        };
-      const value = Reflect.get(target, key, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  await retain({ ...env, DB: measuredDb }, now);
-  expect(cleanupReads).toBeLessThan(50);
-  // The hourly pricing probe and repricing queue must use the partial
-  // pricing_pending index, not read every retained record.
-  const probe = await env.DB.prepare(pendingPricingProbe).all();
-  const queue = await env.DB.prepare(pendingPrices).all();
-  expect(queue.results).toHaveLength(0);
-  expect(probe.meta.rows_read + queue.meta.rows_read).toBeLessThan(5);
-  const afterCleanup = await env.DB.prepare(
-    "SELECT last_run FROM maintenance_runs WHERE id='compact'",
-  ).first();
-  await retain(env, now + 1000);
-  expect(
-    await env.DB.prepare(
+  // Hourly D1 maintenance stays bounded, and runs once per hour.
+  await retain(env, now);
+  const last = () =>
+    env.DB.prepare(
       "SELECT last_run FROM maintenance_runs WHERE id='compact'",
-    ).first(),
-  ).toEqual(afterCleanup);
+    ).first();
+  const first = await last();
+  await retain(env, now + 1000);
+  expect(await last()).toEqual(first);
 }, 30000);
 
-it("keeps ingest cost flat as one usage stream grows", async () => {
+it("keeps the cost of an upload small and flat, and writes nothing to D1", async () => {
   const { workspace, who } = await setup();
-  const logs = vi.spyOn(console, "info").mockImplementation(() => {});
   const start = Date.now() - 3600000;
-  for (let batch = 0; batch < 40; batch++)
-    await usage(env, who, {
-      records: Array.from({ length: 16 }, (_, i) =>
-        record(
-          workspace,
-          `${workspace}-long-${batch}-${i}`,
-          start + batch * 16 + i,
+  const before = await env.DB.prepare(
+    "SELECT revision FROM workspaces WHERE id=?",
+  )
+    .bind(workspace)
+    .first();
+  const costs = await logged("usage_write_cost", async () => {
+    for (let batch = 0; batch < 40; batch++)
+      await usage(env, who, {
+        records: Array.from({ length: 16 }, (_, i) =>
+          record(
+            workspace,
+            `${workspace}-long-${batch}-${i}`,
+            start + batch * 16 + i,
+          ),
         ),
-      ),
-    });
-  const costs = logs.mock.calls
-    .map(([text]) => JSON.parse(String(text)))
-    .filter((entry) => entry.event === "usage_write_cost");
-  logs.mockRestore();
+      });
+  });
   expect(costs).toHaveLength(40);
-  const [first, last] = [costs[0], costs[39]];
-  // Trigger lookups of later samples in the stream must stay index-bounded;
-  // a scan of the stream makes each batch read every earlier record.
-  expect(last.rows_read).toBeLessThan(first.rows_read * 2);
-  // D1 meters each index entry as a written row.
-  expect({ rows_read: last.rows_read, rows_written: last.rows_written })
-    .toMatchInlineSnapshot(`
-      {
-        "rows_read": 294,
-        "rows_written": 214,
-      }
-    `);
+  // One row per record, plus the workspace total, the run total and the run's model.
+  expect(costs[39]).toMatchInlineSnapshot(`
+    {
+      "event": "usage_write_cost",
+      "records": 16,
+      "rows_read": 17,
+      "rows_written": 19,
+    }
+  `);
+  expect(costs[39].rows_read).toBeLessThanOrEqual(costs[1].rows_read);
+  expect(
+    await env.DB.prepare("SELECT revision FROM workspaces WHERE id=?")
+      .bind(workspace)
+      .first(),
+  ).toEqual(before);
+  expect(
+    await env.DB.prepare(
+      "SELECT 1 FROM usage_rollups WHERE workspace_id=? LIMIT 1",
+    )
+      .bind(workspace)
+      .first(),
+  ).toBeNull();
+  // D1 then receives 640 records as one workspace total and one run total.
+  await env.SUBSCRIPTIONS.getByName(workspace).flushUsage();
+  expect(
+    (
+      await env.DB.prepare(
+        "SELECT run_id,records FROM usage_rollups WHERE workspace_id=? ORDER BY run_id",
+      )
+        .bind(workspace)
+        .all()
+    ).results,
+  ).toEqual([
+    { run_id: "", records: 640 },
+    { run_id: workspace, records: 640 },
+  ]);
+});
+
+const rollups = async (workspace: string) =>
+  (
+    await env.DB.prepare(
+      "SELECT run_id,records,input FROM usage_rollups WHERE workspace_id=? ORDER BY run_id",
+    )
+      .bind(workspace)
+      .all()
+  ).results;
+it("keeps serving and retrying totals that D1 refuses", async () => {
+  const { workspace, who } = await setup();
+  const stub = env.SUBSCRIPTIONS.getByName(workspace);
+  await usage(env, who, { records: [record(workspace, `${workspace}-a`)] });
+  // Fails like an exhausted quota, after the evidence was accepted.
+  await env.DB.prepare(
+    `CREATE TRIGGER refuse BEFORE INSERT ON usage_rollups WHEN NEW.workspace_id='${workspace}' BEGIN SELECT RAISE(ABORT,'refused'); END`,
+  ).run();
+  await stub.flushUsage();
+  expect(await rollups(workspace)).toEqual([]);
+  expect((await snapshot(env, workspace)).cost.codex.tokens).toBe(105);
+  await env.DB.prepare("DROP TRIGGER refuse").run();
+  await evictDurableObject(stub);
+  await stub.flushUsage();
+  const stored = await rollups(workspace);
+  expect(stored).toEqual([
+    { run_id: "", records: 1, input: 80 },
+    { run_id: workspace, records: 1, input: 80 },
+  ]);
+  // Writing the same totals again, as after a lost reply, changes nothing.
+  await runInDurableObject(stub, (_instance, state) =>
+    state.storage.sql.exec(
+      "UPDATE usage_state SET json=json_set(json,'$.flushed',0)",
+    ),
+  );
+  await evictDurableObject(stub);
+  await stub.flushUsage();
+  expect(await rollups(workspace)).toEqual(stored);
+});
+it("flushes through the alarm, and not before it is due", async () => {
+  const { workspace, who } = await setup();
+  const stub = env.SUBSCRIPTIONS.getByName(workspace);
+  await usage(env, who, { records: [record(workspace, `${workspace}-a`)] });
+  const alarm = await runInDurableObject(stub, (_instance, state) =>
+    state.storage.getAlarm(),
+  );
+  expect(alarm! - Date.now()).toBeGreaterThan(4 * 60000);
+  expect(alarm! - Date.now()).toBeLessThanOrEqual(5 * 60000);
+  await runDurableObjectAlarm(stub);
+  expect(await rollups(workspace)).toEqual([]);
+  await runInDurableObject(stub, (_instance, state) =>
+    state.storage.sql.exec(
+      "UPDATE usage_state SET json=json_set(json,'$.flush_at',1)",
+    ),
+  );
+  await evictDurableObject(stub);
+  await runDurableObjectAlarm(stub);
+  expect(await rollups(workspace)).toHaveLength(2);
+  expect(
+    await runInDurableObject(stub, (_instance, state) =>
+      state.storage.getAlarm(),
+    ),
+  ).toBeNull();
+});
+it("does not bring usage back when a reset arrives before the flush", async () => {
+  const { workspace, who } = await setup();
+  const stub = env.SUBSCRIPTIONS.getByName(workspace);
+  await usage(env, who, { records: [record(workspace, `${workspace}-a`)] });
+  await env.DB.prepare("UPDATE workspaces SET usage_reset_at=? WHERE id=?")
+    .bind(Date.now() + 1, workspace)
+    .run();
+  await stub.flushUsage();
+  expect(await rollups(workspace)).toEqual([]);
+  expect((await snapshot(env, workspace)).cost.codex.available).toBe(false);
+});
+it("expires evidence after seven days without changing daily totals", async () => {
+  const { workspace, who } = await setup();
+  const stub = env.SUBSCRIPTIONS.getByName(workspace);
+  const now = Date.now(),
+    old = now - 6 * 86400000;
+  const sample = (id: string, time: number, input: number) => ({
+    ...record(workspace, `${workspace}-${id}`, time),
+    stream_id: `${workspace}-legacy`,
+    counter_epoch: "0",
+    measurement_kind: "cumulative",
+    counters: { input },
+  });
+  await usage(env, who, {
+    records: [
+      record(workspace, `${workspace}-old`, old),
+      record(workspace, `${workspace}-new`, now),
+      sample("a", old, 100),
+      sample("b", old + 1000, 200),
+    ],
+  });
+  await stub.flushUsage();
+  const stored = await rollups(workspace);
+  const identity = { id: workspace, revision: 0, reset_at: 0 };
+  await stub.maintainUsage(identity, now + 3 * 86400000);
+  const left = await runInDurableObject(stub, (_instance, state) =>
+    state.storage.sql
+      .exec<{ kind: string; input: number; frozen: number }>(
+        "SELECT kind,input,frozen FROM usage_evidence ORDER BY kind",
+      )
+      .toArray(),
+  );
+  // The newest cumulative sample stays as the baseline for the next one.
+  expect(left).toEqual([
+    { kind: "cumulative", input: 200, frozen: 1 },
+    { kind: "delta", input: 80, frozen: 0 },
+  ]);
+  await stub.flushUsage();
+  expect(await rollups(workspace)).toEqual(stored);
+  await usage(env, who, { records: [sample("c", now, 250)] });
+  await stub.flushUsage();
+  const added = (rows: Record<string, unknown>[]) =>
+    rows
+      .filter((r) => r.run_id === "")
+      .reduce((n, r) => n + Number(r.input), 0);
+  expect(added(await rollups(workspace)) - added(stored)).toBe(50);
+});
+it("announces usage in revision order without D1 writes", async () => {
+  const { workspace, who, event } = await setup();
+  const stub = env.SUBSCRIPTIONS.getByName(workspace);
+  const response = await stub.fetch(
+    new Request("https://internal/subscribe", {
+      headers: {
+        Upgrade: "websocket",
+        "X-Collector-Identity": JSON.stringify({
+          id: workspace,
+          workspace_id: workspace,
+          scope: "read",
+          expires_at: null,
+        }),
+      },
+    }),
+  );
+  const ws = response.webSocket!;
+  ws.accept();
+  const heard: number[] = [];
+  ws.addEventListener("message", (e) => {
+    const message = JSON.parse(String(e.data));
+    if (message.type !== "state.changed") return;
+    heard.push(message.revision);
+    ws.send(JSON.stringify({ type: "ack", revision: message.revision }));
+  });
+  const seen: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    // Each change is announced with a revision newer than any earlier snapshot.
+    seen.push((await snapshot(env, workspace)).revision);
+    if (i === 1) {
+      await ingest(env, who, {
+        events: [{ ...event, event_id: `${workspace}-2`, sequence: 2 }],
+      });
+      await publishPending(env, workspace);
+      await evictDurableObject(stub);
+    } else
+      await usage(env, who, {
+        records: [record(workspace, `${workspace}-${i}`)],
+      });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(heard.at(-1)).toBeGreaterThan(seen[i]);
+    expect(heard.at(-1)).toBe((await snapshot(env, workspace)).revision);
+  }
+  ws.close();
+});
+it("shows sessions and stored totals while the buffer is unavailable", async () => {
+  const { workspace, who } = await setup();
+  await usage(env, who, { records: [record(workspace, `${workspace}-a`)] });
+  await env.SUBSCRIPTIONS.getByName(workspace).flushUsage();
+  const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const broken = {
+    ...env,
+    SUBSCRIPTIONS: {
+      getByName: () => ({
+        pendingUsage: () => Promise.reject(new Error("unavailable")),
+      }),
+    },
+  } as unknown as Env;
+  const shown = await snapshot(broken, workspace);
+  warnings.mockRestore();
+  expect(shown.cost.codex.tokens).toBe(105);
+  expect(shown.agents.codex).toHaveLength(1);
+  expect(shown.usage_complete).toBe(false);
 });

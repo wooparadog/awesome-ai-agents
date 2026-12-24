@@ -13,7 +13,7 @@ import { body, HttpError, response, stamp, str } from "./protocol";
 import { snapshot } from "./snapshot";
 import { publishPending } from "./subscriptions";
 import { retain } from "./retention";
-import { reprice } from "./reprice";
+import { maintainUsage } from "./maintenance";
 import { endAbandoned } from "./abandoned";
 export { Subscriptions } from "./subscriptions";
 
@@ -76,7 +76,9 @@ export default {
             : path === "/v1/presence"
               ? await presence(env, who, payload)
               : await usage(env, who, payload);
-        ctx.waitUntil(publishPending(env, who.workspace_id));
+        // The Durable Object that stores usage also announces it.
+        if (path !== "/v1/usage")
+          ctx.waitUntil(publishPending(env, who.workspace_id));
         return response(result);
       }
       if (request.method !== "GET")
@@ -141,7 +143,7 @@ export default {
     } catch (error) {
       const quota =
         error instanceof Error &&
-        /exceeded D1's free tier daily/i.test(error.message);
+        /exceeded .*(?:D1's|Durable Objects) free tier/i.test(error.message);
       const conflict =
         error instanceof Error &&
         /(?:event|execution|run|usage) conflict/.test(error.message);
@@ -177,9 +179,9 @@ export default {
     }
   },
   async scheduled(_event, env, ctx) {
-    await reprice(env);
     await endAbandoned(env);
     ctx.waitUntil(publishPending(env));
+    await maintainUsage(env);
     await retain(env);
   },
 } satisfies ExportedHandler<Env>;

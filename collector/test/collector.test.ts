@@ -1,4 +1,3 @@
-import { usageQuery } from "./legacy-query";
 import { env, exports } from "cloudflare:workers";
 import {
   applyD1Migrations,
@@ -66,6 +65,24 @@ function event(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+// Evidence is stored by the workspace's Durable Object.
+async function evidence(stream: string) {
+  return runInDurableObject(
+    env.SUBSCRIPTIONS.getByName(workspace),
+    (_instance, state) =>
+      state.storage.sql
+        .exec<Record<string, any>>(
+          "SELECT * FROM usage_evidence WHERE stream_id=? ORDER BY occurred_at,id",
+          stream,
+        )
+        .toArray(),
+  );
+}
+const differences = (rows: Record<string, any>[]) =>
+  rows
+    .filter((r) => r.kind === "cumulative" && r.contribution)
+    .map((r) => JSON.parse(r.contribution))
+    .map(({ input, incomplete }) => ({ input, incomplete }));
 async function send(events: unknown[], token = "m1") {
   return request("/v1/events", token, { schema_version: 1, events });
 }
@@ -234,12 +251,7 @@ it("deduplicates copied usage and derives cumulative deltas after late snapshots
     (await request("/v1/usage", "m1", { schema_version: 1, records: [mid, b] }))
       .status,
   ).toBe(200);
-  const rows = await env.DB.prepare(
-    "SELECT input,incomplete FROM usage_deltas WHERE workspace_id=? AND id IN (SELECT id FROM usage_records WHERE stream_id=?) ORDER BY occurred_at",
-  )
-    .bind(workspace, e.run_id)
-    .all();
-  expect(rows.results).toEqual([
+  expect(differences(await evidence(e.run_id))).toEqual([
     { input: 0, incomplete: 1 },
     { input: 50, incomplete: 0 },
     { input: 150, incomplete: 0 },
@@ -278,15 +290,7 @@ it("checks every run in a usage batch and keeps ownership checks scoped to the r
       })
     ).status,
   ).toBe(409);
-  expect(
-    (
-      await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM usage_records WHERE workspace_id=? AND stream_id=?",
-      )
-        .bind(workspace, own.run_id)
-        .first<{ n: number }>()
-    )?.n,
-  ).toBe(0);
+  expect(await evidence(own.run_id)).toHaveLength(0);
   expect(
     (await request("/v1/usage", "m1", { schema_version: 1, records })).status,
   ).toBe(200);
@@ -330,12 +334,10 @@ it("deduplicates Claude content blocks with different timestamps but rejects cha
       })
     ).status,
   ).toBe(409);
-  const rows = await env.DB.prepare(
-    "SELECT occurred_at,input,output FROM usage_records WHERE workspace_id=? AND stream_id=?",
-  )
-    .bind(workspace, record.stream_id)
-    .all();
-  expect(rows.results).toEqual([
+  const rows = (await evidence(record.stream_id)).map(
+    ({ occurred_at, input, output }) => ({ occurred_at, input, output }),
+  );
+  expect(rows).toEqual([
     { occurred_at: record.occurred_at, input: 100, output: 5 },
   ]);
 });
@@ -372,36 +374,24 @@ it("replaces legacy Codex estimates with deduplicated response usage and prices 
       (await request("/v1/usage", "m1", { schema_version: 1, records })).status,
     ).toBe(200);
   }
-  const rows = await env.DB.prepare(usageQuery)
-    .bind(workspace, time - 2, time + 1001)
-    .all();
-  const ids = await Promise.all(
-    responses.map((r) =>
-      hash(JSON.stringify([r.provider, r.native_record_id])),
-    ),
-  );
-  const own = rows.results.filter((r) => ids.includes(String(r.id)));
-  expect(own).toHaveLength(2);
-  const legacyIds = await Promise.all(
-    legacy.map((r) => hash(JSON.stringify([r.provider, r.native_record_id]))),
-  );
-  expect(rows.results.some((r) => legacyIds.includes(String(r.id)))).toBe(
-    false,
-  );
-  const totals = summarize(own).codex;
+  expect(differences(await evidence(e.run_id))).toEqual([]);
+  const stub = env.SUBSCRIPTIONS.getByName(workspace);
+  const [from, to] = dayBounds(time, "Asia/Singapore");
+  const buckets = (
+    await stub.pendingUsage(
+      { id: workspace, revision: 0, reset_at: 0 },
+      from,
+      to,
+    )
+  ).buckets.filter((b) => b.run_id === e.run_id && b.records);
+  const totals = summarize(
+    buckets.map((b) => ({ ...b, agent: "codex" })),
+  ).codex;
   expect(totals.tokens).toBe(210);
   expect(totals.complete).toBe(true);
   expect(totals.priced).toBe(true);
   expect(totals.dollars).toBeCloseTo(0.00219);
-  expect(
-    (
-      await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM usage_records WHERE workspace_id=? AND stream_id=?",
-      )
-        .bind(workspace, e.run_id)
-        .first<{ n: number }>()
-    )?.n,
-  ).toBe(4);
+  expect(await evidence(e.run_id)).toHaveLength(4);
   const older = legacy.map((r, i) => ({
     ...r,
     native_record_id: `${e.run_id}-older-${i}`,
@@ -412,19 +402,7 @@ it("replaces legacy Codex estimates with deduplicated response usage and prices 
     (await request("/v1/usage", "m1", { schema_version: 1, records: older }))
       .status,
   ).toBe(200);
-  const prefix = await env.DB.prepare(
-    "SELECT input,incomplete FROM usage_deltas WHERE workspace_id=? AND id IN (?,?) ORDER BY occurred_at",
-  )
-    .bind(
-      workspace,
-      ...(await Promise.all(
-        older.map((r) =>
-          hash(JSON.stringify([r.provider, r.native_record_id])),
-        ),
-      )),
-    )
-    .all();
-  expect(prefix.results).toEqual([
+  expect(differences(await evidence(e.run_id))).toEqual([
     { input: 0, incomplete: 1 },
     { input: 10, incomplete: 0 },
   ]);
@@ -499,78 +477,6 @@ it("recovers durable pending notifications and coalesces an unacknowledged subsc
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(revisions).toEqual([5, 6]);
   ws.close();
-});
-
-it("prunes detailed usage while retaining compact totals and a cumulative baseline", async () => {
-  const { retain } = await import("../src/retention");
-  const { reprice } = await import("../src/reprice");
-  const w = "archive",
-    now = Date.now(),
-    old = now - 10 * 86400000;
-  await env.DB.prepare(
-    "INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)",
-  )
-    .bind(w, w, now)
-    .run();
-  await env.DB.prepare(
-    "INSERT INTO installations(workspace_id,id,label,created_at) VALUES(?,?,?,?)",
-  )
-    .bind(w, "a", "a", now)
-    .run();
-  for (const [id, time, input] of [
-    ["a", old, 100],
-    ["b", old + 1000, 200],
-    ["c", now, 300],
-  ] as const) {
-    await env.DB.prepare(
-      `INSERT INTO usage_records(workspace_id,id,installation_id,agent,provider,native_record_id,stream_id,counter_epoch,
-      model,occurred_at,received_at,measurement_kind,input,output,cache_read,cache_write_5m,cache_write_1h,payload_hash,day_start,day_end)
-      VALUES(?,?,?,'codex','openai',?,'stream','0','unknown',?,?,'cumulative',?,0,0,0,0,?,?,?)`,
-    )
-      .bind(
-        w,
-        id,
-        "a",
-        id,
-        time,
-        time,
-        input,
-        id,
-        ...dayBounds(time, "Asia/Singapore"),
-      )
-      .run();
-  }
-  while (await reprice(env)) {
-    /* Upgrade old evidence before retention. */
-  }
-  await retain(env, now);
-  await retain(env, now + 3600000);
-  const current = await env.DB.prepare(
-    "SELECT input,incomplete FROM usage_deltas WHERE workspace_id=? AND id=?",
-  )
-    .bind(w, "c")
-    .first();
-  expect(current).toEqual({ input: 100, incomplete: 0 });
-  const total = await env.DB.prepare(
-    "SELECT SUM(input+output+cache_read+cache_write_5m+cache_write_1h) AS tokens FROM usage_rollups WHERE workspace_id=? AND run_id='' AND day_start<?",
-  )
-    .bind(w, now - 7 * 86400000)
-    .first();
-  expect(total).toEqual({ tokens: 100 });
-  expect(
-    await env.DB.prepare(
-      "SELECT id FROM usage_records WHERE workspace_id=? AND id=?",
-    )
-      .bind(w, "a")
-      .first(),
-  ).toBeNull();
-  expect(
-    await env.DB.prepare(
-      "SELECT id FROM usage_records WHERE workspace_id=? AND id=?",
-    )
-      .bind(w, "b")
-      .first(),
-  ).not.toBeNull();
 });
 
 it("keeps migration DDL separate for D1's remote SQL splitter", () => {

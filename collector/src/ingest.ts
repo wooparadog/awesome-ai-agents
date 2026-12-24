@@ -1,6 +1,7 @@
 import type { Identity } from "./auth";
 import { dayBounds } from "./snapshot";
-import { catalog, resolveRates, type PricingContext } from "./pricing";
+import type { PricingContext } from "./pricing";
+import type { UsageInput } from "./usage-store";
 import {
   hash,
   HttpError,
@@ -155,15 +156,19 @@ export async function presence(env: Env, who: Identity, payload: Json) {
 }
 
 export async function usage(env: Env, who: Identity, payload: Json) {
-  const statements: D1PreparedStatement[] = [];
+  const records: UsageInput[] = [];
   const accepted: string[] = [];
   const ownedRuns = new Set<string>();
   const now = Date.now();
   const config = await env.DB.prepare(
-    "SELECT reporting_timezone,usage_reset_at FROM workspaces WHERE id=?",
+    "SELECT reporting_timezone,usage_reset_at,revision FROM workspaces WHERE id=?",
   )
     .bind(who.workspace_id)
-    .first<{ reporting_timezone: string; usage_reset_at: number }>();
+    .first<{
+      reporting_timezone: string;
+      usage_reset_at: number;
+      revision: number;
+    }>();
   if (!config) throw new HttpError(404, "workspace not found");
   const days: [number, number][] = [];
   const ignored: string[] = [];
@@ -223,115 +228,47 @@ export async function usage(env: Env, who: Identity, payload: Json) {
     }
     if (rawPricing.prompt_tokens != null)
       pricing.prompt_tokens = String(integer(rawPricing.prompt_tokens));
-    const rates = resolveRates(
+    records.push({
+      id: await hash(JSON.stringify([provider, record])),
+      run_id: run,
+      agent,
       provider,
+      stream_id: stream,
+      epoch,
       model,
+      occurred_at: time,
       kind,
-      {
-        input,
-        output,
-        cache_read: cached,
-        cache_write_5m: w5,
-        cache_write_1h: w1,
-      },
-      pricing,
-      time,
-    );
-    const id = await hash(JSON.stringify([provider, record]));
-    const digest = await hash(
-      JSON.stringify([
-        agent,
-        provider,
-        record,
-        stream,
-        epoch,
-        kind,
-        time,
-        model,
-        input,
-        output,
-        cached,
-        w5,
-        w1,
-      ]),
-    );
-    statements.push(
-      env.DB.prepare(
-        `INSERT OR IGNORE INTO usage_records(workspace_id,id,installation_id,agent,provider,native_record_id,stream_id,
-      counter_epoch,model,occurred_at,received_at,measurement_kind,input,output,cache_read,cache_write_5m,cache_write_1h,payload_hash,day_start,day_end,pricing_json,resolved_rates,pricing_version)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      ).bind(
-        who.workspace_id,
-        id,
-        who.installation_id,
-        agent,
-        provider,
-        record,
-        stream,
-        epoch,
-        model,
-        time,
-        Date.now(),
-        kind,
-        input,
-        output,
-        cached,
-        w5,
-        w1,
-        digest,
-        day[0],
-        day[1],
-        JSON.stringify(pricing),
-        JSON.stringify(rates),
-        catalog.version,
-      ),
-    );
-    if (Object.keys(pricing).length) {
-      // A reporter upgrade can enrich retained evidence without changing its ID
-      // or counters. Queue merged metadata for the same bounded repricer.
-      statements.push(
-        env.DB.prepare(
-          `UPDATE usage_records
-        SET pricing_json=json_patch(pricing_json,?),pricing_version='',
-          resolved_rates=json_set(COALESCE(resolved_rates,'{}'),'$._estimated',1)
-        WHERE workspace_id=? AND id=? AND archived=0
-        AND EXISTS(SELECT 1 FROM json_each(?) j WHERE json_extract(pricing_json,'$.'||j.key) IS NULL)`,
-        ).bind(
-          JSON.stringify(pricing),
-          who.workspace_id,
-          id,
-          JSON.stringify(pricing),
-        ),
-      );
-    }
-    statements.push(
-      env.DB.prepare(
-        "INSERT OR IGNORE INTO usage_observations(workspace_id,usage_id,run_id) VALUES(?,?,?)",
-      ).bind(who.workspace_id, id, run),
-    );
+      input,
+      output,
+      cache_read: cached,
+      cache_write_5m: w5,
+      cache_write_1h: w1,
+      pricing: pricing as Record<string, string>,
+      day_start: day[0],
+      day_end: day[1],
+    });
     accepted.push(record);
   }
-  if (statements.length) {
-    statements.push(
-      env.DB.prepare(
-        "UPDATE workspaces SET revision=revision+1 WHERE id=? AND EXISTS(SELECT 1 FROM statistics_dirty WHERE workspace_id=?)",
-      ).bind(who.workspace_id, who.workspace_id),
-      env.DB.prepare(
-        `INSERT INTO notification_outbox(workspace_id,pending_revision) SELECT id,revision FROM workspaces
-        WHERE id=? AND EXISTS(SELECT 1 FROM statistics_dirty WHERE workspace_id=?)
-        ON CONFLICT(workspace_id) DO UPDATE SET pending_revision=excluded.pending_revision,next_attempt_at=0`,
-      ).bind(who.workspace_id, who.workspace_id),
-      env.DB.prepare("DELETE FROM statistics_dirty WHERE workspace_id=?").bind(
-        who.workspace_id,
-      ),
+  if (records.length) {
+    const result = await env.SUBSCRIPTIONS.getByName(
+      who.workspace_id,
+    ).recordUsage(
+      {
+        id: who.workspace_id,
+        revision: config.revision,
+        reset_at: config.usage_reset_at,
+      },
+      records,
     );
-    const result = await env.DB.batch(statements);
+    if (!result) throw new HttpError(503, "usage migration in progress");
+    if (result.conflict) throw new Error("usage conflict");
+    // Rows of the Durable Object, which has its own daily allowance. D1 is only read.
     console.info(
       JSON.stringify({
         event: "usage_write_cost",
-        rows_read: result.reduce((n, r) => n + r.meta.rows_read, 0),
-        rows_written: result.reduce((n, r) => n + r.meta.rows_written, 0),
-        records: accepted.length - ignored.length,
+        rows_read: result.read,
+        rows_written: result.written,
+        records: records.length,
       }),
     );
   }

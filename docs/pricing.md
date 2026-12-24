@@ -96,27 +96,16 @@ Use collector mode for per-response pricing.
 
 ## Applying the change
 
-Apply collector migration `0013_accurate_pricing.sql` along with any preceding
-pending migrations, then deploy the collector before upgrading reporters. The
-hourly scheduled job reprices up to 200 retained records per invocation.
-Retention pauses while the pricing queue contains records, so it cannot delete
-the evidence before repricing. Existing summaries remain readable as estimates.
+Deploy the Worker with the new catalog. The next usage upload, or the hourly job,
+reprices retained records whose rates changed and moves them between rate buckets,
+updating workspace totals and associated runs without counting tokens twice. Billing
+metadata recovered by an upgraded reporter is applied immediately.
 
-To drain the queue immediately, run from `collector/`:
+Records older than the seven-day evidence window are not repriced: their original
+context and billing tiers cannot be recovered from daily token totals.
 
-```sh
-node scripts/reprice-usage.mjs --remote
-# For an isolated local database:
-node scripts/reprice-usage.mjs --local --persist-to /path/to/local-state
-```
-
-The command is restartable. Repricing moves each contribution between rate buckets
-through the existing transactional triggers, updating both workspace totals and
-associated runs without counting tokens twice. Metadata enrichment uses the same
-queue. Replaying records older than the seven-day evidence window does not add
-them again. Frozen summaries whose individual requests have been deleted retain
-their previous amounts and remain estimates; their original context and billing
-tiers cannot be recovered from daily token totals.
+`scripts/reprice-usage.mjs` only applies to databases before migration
+`0023_usage_buffer.sql`, where it empties the D1 repricing queue.
 
 ## Repeatable updates
 
@@ -151,8 +140,7 @@ pnpm -C collector test
 ```
 
 `prices:update` runs `collector/scripts/update-prices.mjs`. `--write` updates the
-catalog and source receipts, regenerates the legacy AwesomeWM table, and creates
-a numbered D1 migration **only when pricing behavior changes**. A repeated run
+catalog and source receipts and regenerates the legacy AwesomeWM table. A repeated run
 against the same data is idempotent. The script does not deploy, contact D1, modify
 credentials, or schedule a background job.
 
@@ -179,21 +167,14 @@ rejects changed table layouts or context rules before writing anything. If a
 provider blocks automated downloads, use saved official Markdown with
 `--source-dir`; the default JSON-feed path does not depend on those pages.
 
-Inspect `git diff` after `--write`. Apply any existing schema prerequisites first.
-For the generated **pricing-only** migration, deploy the matching catalog before
-queueing repricing, so the hourly job cannot process the queue with old rates:
+Inspect `git diff` after `--write`, then deploy. This also reprices retained usage:
 
 ```sh
 pnpm -C collector exec wrangler deploy --dry-run
 pnpm -C collector exec wrangler deploy
-pnpm -C collector exec wrangler d1 migrations apply ai-agents --remote
-node collector/scripts/reprice-usage.mjs --remote
 ```
 
-The migration queues only retained evidence for affected exact model IDs,
-reviewed aliases, and dated snapshots; it excludes archived records and leaves
-frozen summaries unchanged. The repricer is restartable and updates usage
-contributions without counting tokens twice. A newly verified price applied to
-older evidence remains marked estimated: this catalog is not a historical price
-ledger. Prices omitted from the feed, private discounts, and unsupported billing
-modes still need a provider review rather than an inferred rate.
+Frozen summaries stay unchanged. A newly verified price applied to older evidence
+remains marked estimated: this catalog is not a historical price ledger. Prices omitted
+from the feed, private discounts, and unsupported billing modes still need a provider
+review rather than an inferred rate.

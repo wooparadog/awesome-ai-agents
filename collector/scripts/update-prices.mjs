@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // JSON-feed pricing refresh with optional official-source review. Preview by default; --write changes local
-// reviewed artifacts only. Deployment and D1 repricing remain explicit commands.
+// reviewed artifacts only. Deployment, which also reprices retained usage, stays explicit.
 import { parseArgs } from "node:util";
-import { readFile, writeFile, mkdir, readdir, rename } from "node:fs/promises";
+import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
@@ -15,7 +15,6 @@ import {
   parseAnthropic,
   mergeCatalog,
   validateCatalog,
-  repricingSql,
 } from "./lib/price-sync.mjs";
 const { values } = parseArgs({
   options: {
@@ -30,7 +29,7 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    "update-prices.mjs [--write] [--feed FILE] [--save-sources DIR] [--date YYYY-MM-DD]\nFetch llm-prices.com JSON by default; use --official [--source-dir DIR] for provider Markdown including cache-write and service-tier rates. Preview by default; --write updates local catalog, legacy Lua, source receipt, and repricing migration. No remote mutations.",
+    "update-prices.mjs [--write] [--feed FILE] [--save-sources DIR] [--date YYYY-MM-DD]\nFetch llm-prices.com JSON by default; use --official [--source-dir DIR] for provider Markdown including cache-write and service-tier rates. Preview by default; --write updates local catalog, legacy Lua, and source receipt. No remote mutations.",
   );
   process.exit(0);
 }
@@ -146,15 +145,6 @@ if (result.modified && result.catalog.version === previous.version)
       .digest("hex")
       .slice(0, 8);
 validateCatalog(result.catalog);
-const sql = repricingSql(result);
-let migration = null;
-if (sql) {
-  const files = await readdir(resolve(root, "migrations"));
-  const n =
-    Math.max(...files.map((f) => Number(/^(\d+)_/.exec(f)?.[1] || 0))) + 1;
-  migration =
-    String(n).padStart(4, "0") + "_prices_" + date.replaceAll("-", "") + ".sql";
-}
 const report = {
   mode: values.write ? "write" : "preview",
   source: values.official ? "official provider tables" : FEED_URL,
@@ -170,24 +160,19 @@ const report = {
   retained_unlisted_models: result.omitted,
   retained_unlisted_rate_count: result.retained.length,
   warnings: result.warnings,
-  migration,
   source_sha256: Object.fromEntries(
     Object.entries(sources).map(([p, s]) => [p, s.sha256]),
   ),
 };
 console.log(JSON.stringify(report, null, 2));
 if (values.write) {
-  // Parse and validate every source before any catalog/migration mutation.
+  // Parse and validate every source before any catalog mutation.
   const path = resolve(root, "pricing/catalog.json");
   const text = JSON.stringify(result.catalog, null, 2) + "\n";
   if (text !== (await readFile(path, "utf8"))) {
     await writeFile(path + ".tmp", text);
     await rename(path + ".tmp", path);
   }
-  if (sql)
-    await writeFile(resolve(root, "migrations", migration), sql, {
-      flag: "wx",
-    });
   let priorReceipt = {};
   try {
     priorReceipt = JSON.parse(
@@ -226,6 +211,6 @@ if (values.write) {
     { stdio: "inherit" },
   );
   console.log(
-    "Updated local pricing artifacts. Review the diff and run pnpm test. Deploy the Worker before applying the generated repricing migration.",
+    "Updated local pricing artifacts. Review the diff and run pnpm test. Deploying the Worker also reprices retained usage.",
   );
 }

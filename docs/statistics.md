@@ -39,9 +39,8 @@ of later cumulative samples stay bounded without charging delta records.
 | Rows written, 16-event batch | 275 | 244 |
 | Rows read, 40th 16-record batch in one stream | 294 | 294 |
 
-The hourly pricing probe and repricing queue pin the partial `pricing_pending`
-index; without it they read every retained record. Regression tests assert the
-long-stream ingest cost and both pricing query read counts.
+These figures describe the D1 usage tables that the [usage buffer](#usage-buffer)
+replaced.
 
 ### Subagents and rate limiting
 
@@ -56,29 +55,57 @@ Migration `0021_prices_20261224.sql` repriced Claude Opus 5.6 as a group. Its re
 shared one billing context, so moving whole daily buckets replaced about 12 written
 rows per record with two.
 
+### Usage buffer
+
+One usage record cost 13 written rows in D1, an upload six more, and expiry about six
+per record. Uploads carry fewer than two records on average, so usage took most of the
+daily quota. Migration `0023_usage_buffer.sql` moves the evidence into the workspace's
+`Subscriptions` Durable Object, which has a separate daily allowance of 100,000 written
+rows. D1 receives only changed daily totals, at most every five minutes.
+
+Replaying the uploads of December 24 up to 17:45 (1,061 uploads, 1,768 records, 48
+sessions) in workerd:
+
+| Rows written for usage | Before | After |
+| --- | ---: | ---: |
+| D1 | about 30,000 | 1,570 |
+| Durable Object, no viewer connected | 0 | about 5,000 |
+| Durable Object, viewer connected | about 6,600 | about 11,600 |
+
+The "before" values are calculated from measured costs per upload. Hook events and
+presence still write to D1 directly.
+
 ## Write path and correctness
 
-`usage_records` keeps short-lived deduplication and cumulative evidence.
-`usage_contributions` stores each accepted record's normalized counters and rate
-set. Triggers add those contributions to daily buckets and attach them to observing
-runs atomically. Copies and retries preserve native identities and do not increase
-workspace totals. A new association can populate a resumed run without counting
-its usage again globally.
+`src/usage-store.ts` keeps short-lived evidence in the Durable Object's SQLite storage,
+one row per record: its counters, resolved rates, and the runs that observed it. One
+transaction stores the records, adjusts the daily buckets, and advances the usage
+revision. Copies and retries preserve native identities and do not increase workspace
+totals. A resumed run gets its own total without its usage counting again globally.
 
-For legacy cumulative records, an indexed predecessor lookup normalizes the new
-sample; its immediate successor is corrected when a late sample arrives. Model
-changes and missing baselines retain explicit incomplete/unpriced attribution.
-Exact Codex responses remove superseded cumulative contributions. The legacy
-history-scanning query exists only in tests as a performance comparison.
+- **Live reads.** Snapshots first ask the object for totals that D1 does not have yet,
+  then read D1 and replace the matching buckets. Costs are never delayed by the buffer.
+- **Flush.** An alarm writes changed buckets to `usage_rollups` as absolute values, so
+  repeating a write after a lost reply is harmless. If D1 refuses, the object retries
+  with backoff and keeps serving the values.
+- **Revisions.** Viewers see D1's workspace revision plus the object's usage revision.
+  Usage uploads therefore notify viewers without writing to D1.
+- **Reset.** Every flush statement checks `usage_reset_at`, so a telemetry reset cannot
+  be undone by totals that were still buffered.
+- **Outage.** If the object is unavailable, snapshots show sessions and the totals in D1,
+  marked incomplete. Usage uploads fail and reporters retry them.
 
-Rate sets are materialized with contributions, avoiding repeated pricing queries
-on every snapshot. Retained evidence can support an explicit rebuild if prices
-or the reporting timezone change; deleted evidence cannot be repriced precisely.
-Migration `0013_accurate_pricing.sql` adds a bounded repricing queue and transactional
-contribution replacement. The scheduled job and `scripts/reprice-usage.mjs` drain
-that queue. See [token pricing](pricing.md) for upgrade and accuracy details.
-Usage batches publish one workspace revision, instead of updating notification
-state twice for every individual record.
+For legacy cumulative records, a predecessor lookup normalizes the new sample; its
+immediate successor is corrected when a late sample arrives. Model changes and missing
+baselines retain explicit incomplete/unpriced attribution. Exact Codex responses remove
+superseded cumulative contributions.
+
+Rates are resolved when a record is stored. After a deployment with a new catalog, the
+next upload or hourly job reprices all retained evidence once. See
+[token pricing](pricing.md).
+
+`test/equivalence.test.ts` sends the same randomized traffic through the former D1
+implementation and this one, also switching over midway, and requires equal totals.
 
 ## Storage and maintenance
 
@@ -89,10 +116,10 @@ state twice for every individual record.
   identities are removed after 30 days. Active runs remain tracked.
 - Full transcript history: stays on the reporting machines.
 
-Pruning freezes contributions first so compact totals survive. Replays older than
-seven days are acknowledged as ignored, preventing double counting after their
-identity records are removed. Each cleanup operation processes at most 500 rows;
-indexes avoid scanning current history just to discover that nothing has expired.
+The Durable Object expires its evidence once a day; compact totals in D1 survive. Replays
+older than seven days are acknowledged as ignored, preventing double counting after
+their identity records are removed. In D1, each cleanup operation processes at most 500
+rows; indexes avoid scanning current history just to discover that nothing has expired.
 
 ## Existing database migration
 

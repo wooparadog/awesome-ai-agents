@@ -95,9 +95,11 @@ retry drain covers Worker failures. The Durable Object durably accepts publicati
 before the outbox is acknowledged. Per-socket acknowledgements bound notification
 queues. Neither HTTP success nor a socket send claims exactly-once delivery.
 
-The schema is in `migrations/`. Usage ingestion atomically updates compact daily
-buckets for the workspace and each observing run. Snapshots read those buckets;
-they never reconstruct totals from transcript history. Retries and copied records
+The D1 schema is in `migrations/`. Usage evidence is stored by the workspace's Durable
+Object, which atomically updates compact daily buckets for the workspace and each
+observing run and writes changed buckets to D1 every five minutes. Snapshots combine
+both, so they are always current; they never reconstruct totals from transcript
+history. See the [usage buffer](../docs/statistics.md#usage-buffer). Retries and copied records
 remain deduplicated. Legacy cumulative samples update only their own contribution
 and the immediately following sample when they arrive out of order. Prices are
 resolved when contributions are materialized and grouped by their rate set.
@@ -242,9 +244,9 @@ that watermark is acknowledged without restoring deleted costs.
 
 `pnpm prices:update` previews changes from
 [llm-prices.com](https://www.llm-prices.com/current-v1.json). Use
-`pnpm prices:update --write` to update the local catalog, generate the legacy
-AwesomeWM prices, and create a migration for affected retained usage. No remote
-changes occur until you explicitly deploy/apply the migration. Optional
+`pnpm prices:update --write` to update the local catalog and generate the legacy
+AwesomeWM prices. No remote changes occur until you deploy, which also reprices
+retained usage. Optional
 `--official` supplements the feed with provider cache-write/service-tier tables.
 See [pricing maintenance](../docs/pricing.md#repeatable-updates) for validation,
-source snapshots, and the deployment/repricing order.
+source snapshots, and deployment.

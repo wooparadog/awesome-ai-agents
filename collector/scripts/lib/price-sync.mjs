@@ -445,7 +445,7 @@ export function mergeCatalog(previous, parsed, rules, date) {
   next.models = Object.fromEntries(
     Object.entries(next.models).sort(([a], [b]) => a.localeCompare(b)),
   );
-  // Same source/data run twice produces no new version or migration.
+  // Same source/data run twice produces no new version.
   const metadataChanged = Object.keys(next.models).some(
     (id) =>
       next.models[id].verified_at !==
@@ -524,28 +524,6 @@ export function validateCatalog(catalog) {
       `Invalid alias: ${alias}`,
     );
 }
-export function repricingSql(result) {
-  const names = new Set([
-    ...result.added,
-    ...result.changed,
-    ...result.aliasesChanged,
-  ]);
-  for (const [alias, target] of Object.entries(result.catalog.aliases))
-    if (names.has(target)) names.add(alias);
-  if (!names.size) return null;
-  const q = (s) => "'" + s.replaceAll("'", "''") + "'";
-  const clauses = [...names].sort().map((name) => {
-    assert(ID.test(name), "Invalid migration model ID");
-    const start = name.length + 2;
-    const digits = (position, length) =>
-      `substr(model,${position},${length}) NOT GLOB '*[^0-9]*'`;
-    // D1 caps LIKE/GLOB pattern complexity below native SQLite defaults. Match
-    // the prefix/length separately and use only short numeric predicates.
-    return `(model=${q(name)} OR (substr(model,1,${name.length + 1})=${q(name + "-")} AND ((length(model)=${name.length + 9} AND ${digits(start, 8)}) OR (length(model)=${name.length + 11} AND substr(model,${start + 4},1)='-' AND substr(model,${start + 7},1)='-' AND ${digits(start, 4)} AND ${digits(start + 5, 2)} AND ${digits(start + 8, 2)}))) OR (substr(model,1,${name.length + 1})=${q(name + "@")} AND substr(model,${start})!='' AND substr(model,${start}) NOT GLOB '*[^0-9]*'))`;
-  });
-  return `-- Generated pricing refresh ${result.catalog.version}; deploy the matching catalog before applying.\n-- Only retained evidence for changed models is queued; frozen summaries remain unchanged.\nUPDATE usage_records SET pricing_version=''\nWHERE archived=0 AND pricing_version!=${q(result.catalog.version)} AND (\n  ${clauses.join("\n  OR ")}\n);\n`;
-}
-
 export const FEED_URL = "https://www.llm-prices.com/current-v1.json";
 export function parseFeed(feed, catalog) {
   assert(

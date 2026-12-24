@@ -2,6 +2,7 @@
 const PRESENCE_TTL_MS = 10 * 60 * 1000;
 
 import { HttpError } from "./protocol";
+import { bucketKey, type Bucket, type RunUsage } from "./usage-store";
 import { dayBounds } from "./reporting-day";
 export { dayBounds } from "./reporting-day";
 type Counters = {
@@ -96,6 +97,64 @@ export function statisticsQueries(
     ).bind(workspace, from, to),
   ];
 }
+type Pending = { revision: number; buckets: Bucket[]; runs: RunUsage[] };
+async function pendingUsage(
+  env: Env,
+  workspace: string,
+  config: { revision: number; usage_reset_at: number },
+  from: number,
+  to: number,
+) {
+  try {
+    return await env.SUBSCRIPTIONS.getByName(workspace).pendingUsage(
+      {
+        id: workspace,
+        revision: config.revision,
+        reset_at: config.usage_reset_at,
+      },
+      from,
+      to,
+    );
+  } catch (error) {
+    // Sessions and earlier totals are still worth showing, marked incomplete.
+    console.warn(
+      JSON.stringify({
+        event: "usage_buffer_unavailable",
+        reason: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return null;
+  }
+}
+const order = [
+  "run_id",
+  "day_start",
+  "agent",
+  "provider",
+  "model",
+  "rates",
+] as const;
+function overlay(
+  stored: unknown[],
+  pending: Pending | null,
+  include: (run: string) => boolean,
+): unknown[] {
+  const changed = pending?.buckets.filter((b) => include(b.run_id)) ?? [];
+  if (!changed.length) return stored;
+  const rows = new Map(
+    (stored as Bucket[]).map((bucket) => [bucketKey(bucket), bucket]),
+  );
+  for (const bucket of changed) rows.set(bucketKey(bucket), bucket);
+  // A total that lost its last record remains only until D1 has dropped it too.
+  // Keep D1's primary key order, which decides the model shown for an agent.
+  return [...rows.values()]
+    .filter((bucket) => bucket.records)
+    .sort((a, b) => {
+      for (const key of order)
+        if (a[key] !== b[key]) return a[key] < b[key] ? -1 : 1;
+      return 0;
+    });
+}
 export async function snapshot(
   env: Env,
   workspace: string,
@@ -103,12 +162,13 @@ export async function snapshot(
 ) {
   const now = Date.now();
   const config = await env.DB.prepare(
-    "SELECT reporting_timezone,usage_reset_at,(SELECT ready FROM statistics_state WHERE id=1) AS ready FROM workspaces WHERE id=?",
+    "SELECT reporting_timezone,usage_reset_at,revision,(SELECT ready FROM statistics_state WHERE id=1) AS ready FROM workspaces WHERE id=?",
   )
     .bind(workspace)
     .first<{
       reporting_timezone: string;
       usage_reset_at: number;
+      revision: number;
       ready: number;
     }>();
   if (!config) throw new HttpError(404, "workspace not found");
@@ -126,10 +186,11 @@ export async function snapshot(
     from < dayBounds(now - 30 * 86400000, config.reporting_timezone)[0]
   )
     throw new HttpError(410, "statistics are retained for 30 days");
+  // Read unwritten totals before D1. If they are written in between, both hold the
+  // same absolute values; the other order could miss them. The revision was read
+  // first of all, so it never claims more than this snapshot contains.
+  const pending = await pendingUsage(env, workspace, config, from, to);
   const data = await env.DB.batch<Record<string, unknown>>([
-    env.DB.prepare("SELECT revision FROM workspaces WHERE id=?").bind(
-      workspace,
-    ),
     env.DB.prepare(
       `SELECT r.*,s.agent,s.native_session_id,i.label AS machine FROM session_runs r JOIN sessions s ON s.workspace_id=r.workspace_id AND s.id=r.session_id
       JOIN installations i ON i.workspace_id=r.workspace_id AND i.id=r.installation_id WHERE r.workspace_id=? AND r.ended_at IS NULL ORDER BY r.last_activity_at DESC LIMIT 1001`,
@@ -143,21 +204,25 @@ export async function snapshot(
     ).bind(workspace, to, from),
   ]);
   if (
-    data[1].results.length > 1000 ||
+    data[0].results.length > 1000 ||
+    data[1].results.length > 4096 ||
     data[2].results.length > 4096 ||
-    data[3].results.length > 4096 ||
-    data[4].results.length > 1000
+    data[3].results.length > 1000
   )
     throw new HttpError(413, "snapshot too large; narrow usage interval");
+  const active = new Set(data[0].results.map((r) => String(r.id)));
+  const totals = overlay(data[1].results, pending, (run) => run === "");
+  const runTotals = overlay(data[2].results, pending, (run) => active.has(run));
+  const runUsage = new Map(pending?.runs.map((r) => [r.run_id, r]));
   const cost: Record<string, Total> = {};
   const perRun: Record<string, Total> = {};
-  for (const value of data[2].results) {
+  for (const value of totals) {
     const row = value as UsageRow & { id: string };
     add((cost[row.agent] ??= empty()), row);
   }
-  if (data[5].results.length > 1000)
+  if (data[4].results.length > 1000)
     throw new HttpError(413, "archive response too large");
-  for (const r of data[5].results) {
+  for (const r of data[4].results) {
     if (Number(r.day_start) < from || Number(r.day_end) > to)
       throw new HttpError(400, "archived usage requires whole reporting days");
     const c = (cost[String(r.agent)] ??= empty());
@@ -168,7 +233,7 @@ export async function snapshot(
     c.complete = c.complete && !!r.complete;
     c.available = true;
   }
-  for (const value of data[3].results) {
+  for (const value of runTotals) {
     const row = value as UsageRow & { run_id: string };
     add((perRun[row.run_id] ??= empty()), row);
   }
@@ -176,7 +241,8 @@ export async function snapshot(
     JSON.stringify({
       event: "snapshot_read_cost",
       rows_read: data.reduce((n, r) => n + r.meta.rows_read, 0),
-      statistics_buckets: data[2].results.length + data[3].results.length,
+      buffer_rows_read: pending?.rows_read ?? null,
+      statistics_buckets: totals.length + runTotals.length,
     }),
   );
   const agents: Record<string, Record<string, unknown>[]> = {};
@@ -187,7 +253,15 @@ export async function snapshot(
     stale = 0,
     unverified = 0;
   let next = to;
-  for (const r of data[1].results) {
+  for (const row of data[0].results) {
+    const latest = runUsage.get(String(row.id));
+    const r = latest
+      ? {
+          ...row,
+          usage_model: latest.model,
+          usage_observed_at: latest.observed_at,
+        }
+      : row;
     const expiry =
       r.presence_received_at == null
         ? null
@@ -217,7 +291,7 @@ export async function snapshot(
       },
     });
   }
-  const installations = data[4].results.map((r) => ({
+  const installations = data[3].results.map((r) => ({
     id: String(r.id),
     label: String(r.label),
     last_contact_at: Number(r.last_contact_at),
@@ -227,6 +301,7 @@ export async function snapshot(
     },
   }));
   const complete =
+    pending !== null &&
     installations.length > 0 &&
     installations.every(
       (i) =>
@@ -236,7 +311,7 @@ export async function snapshot(
     );
   for (const c of Object.values(cost)) c.complete = c.complete && complete;
   return {
-    revision: Number(data[0].results[0].revision),
+    revision: config.revision + (pending?.revision ?? 0),
     server_time: now,
     from,
     to,

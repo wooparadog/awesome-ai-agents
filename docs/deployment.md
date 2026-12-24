@@ -556,3 +556,31 @@ long-prompt price; the field was restored and they were repriced.
 
 Codex session names followed the same day. All five machines run the build from commit
 `c85f324`, SHA-256 `cdf20da195f4867383680b88ce77ac0e774843f45c9ec06d3834481571115767`.
+
+
+## Moving usage evidence to the Durable Object (not deployed yet)
+
+Migration `0023_usage_buffer.sql` and its Worker must be deployed in this order, from
+`collector/`. Reporters need no update; they keep and retry uploads that fail meanwhile.
+
+```sh
+node scripts/reprice-usage.mjs --remote                      # 1. empty the old repricing queue
+pnpm exec wrangler d1 migrations apply ai-agents --remote    # 2. D1 stops accepting usage
+pnpm exec wrangler deploy                                    # 3. deploy immediately after
+```
+
+The first upload or hourly job then copies the last seven days of evidence from D1. It
+continues across requests until complete. Meanwhile snapshots show the totals in D1, and
+uploads return 503 and are retried. The copy writes about one Durable Object row per
+retained record, once. Check `usage_flush_cost` in the Worker logs a few minutes later:
+its `rows_written` is what D1 now pays for usage.
+
+The copied D1 records expire over the following seven days at the previous cost of about
+six rows each, so the full saving shows only after that.
+
+**Going back** to the previous Worker loses the evidence, not the totals: usage accepted
+since the move is no longer recognized, so a session resumed within seven days can be
+counted twice. First let the object flush (five minutes without uploads), deploy the old
+Worker, then run on D1: `DROP TRIGGER usage_moved`, recreate `usage_reprice` from
+migration `0021`, and add 1,000,000 to `workspaces.revision` so that viewers accept the
+lower D1 revision as new.

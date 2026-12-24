@@ -5,7 +5,6 @@ import {
   parseFeed,
   parseAnthropic,
   mergeCatalog,
-  repricingSql,
   validateCatalog,
 } from "../lib/price-sync.mjs";
 const header =
@@ -132,30 +131,12 @@ test("repeat sync is idempotent and stale overrides fail closed", () => {
   const second = mergeCatalog(first.catalog, parsed, rules, "2026-10-07");
   assert.deepEqual(second.catalog, first.catalog);
   assert.equal(second.modified, false);
-  assert.equal(repricingSql(second), null);
   rules.rate_overrides[0].published = 0.2;
   assert.throws(
     () => mergeCatalog(previous(), parsed, rules, "2026-10-07"),
     /stale override/,
   );
 });
-test("repricing targets changed exact model IDs, aliases and dated snapshots only", () => {
-  const result = mergeCatalog(
-    previous(),
-    parseOpenAI(openai),
-    { aliases: { "gpt-alias": "gpt-test" } },
-    "2026-10-07",
-  );
-  const sql = repricingSql(result);
-  assert.match(sql, /archived=0/);
-  assert.match(sql, /pricing_version!='2026-10-07'/);
-  assert.match(sql, /model='gpt-alias'/);
-  assert.doesNotMatch(sql, /model='legacy'/);
-  assert.doesNotMatch(sql, /gpt-test%/);
-  for (const match of sql.matchAll(/GLOB '([^']+)'/g))
-    assert.ok(match[1].length < 50, "D1 pattern limit");
-});
-
 test("JSON feed imports models, context tiers and aliases without inventing cache writes", () => {
   const old = previous();
   old.aliases["claude-sonnet-5.5"] = "claude-sonnet-5-5";
@@ -256,52 +237,6 @@ test("JSON feed rejects invalid/conflicting records and treats null cache price 
   );
 });
 
-test("generated migration only queues matching retained evidence, including snapshot aliases", async () => {
-  const { DatabaseSync } = await import("node:sqlite");
-  const db = new DatabaseSync(":memory:");
-  try {
-    db.exec(
-      "CREATE TABLE usage_records(model TEXT,archived INTEGER,pricing_version TEXT)",
-    );
-    for (const row of [
-      ["gpt_new", 0, "old"],
-      ["gpt_new-20261007", 0, "old"],
-      ["gpt_new-2026-10-07", 0, "old"],
-      ["gpt_new@123", 0, "old"],
-      ["gptXnew@123", 0, "old"],
-      ["gpt_new-unknown", 0, "old"],
-      ["gpt_new", 1, "old"],
-      ["gpt_new", 0, "2026-10-07"],
-    ])
-      db.prepare("INSERT INTO usage_records VALUES(?,?,?)").run(...row);
-    db.exec(
-      repricingSql({
-        catalog: { version: "2026-10-07", aliases: {} },
-        added: ["gpt_new"],
-        changed: [],
-        aliasesChanged: [],
-      }),
-    );
-    assert.equal(
-      db
-        .prepare(
-          "SELECT COUNT(*) AS n FROM usage_records WHERE pricing_version=''",
-        )
-        .get().n,
-      4,
-    );
-    assert.equal(
-      db
-        .prepare(
-          "SELECT pricing_version FROM usage_records WHERE model='gptXnew@123'",
-        )
-        .get().pricing_version,
-      "old",
-    );
-  } finally {
-    db.close();
-  }
-});
 test("maps reordered OpenAI columns by name, including split context rows", () => {
   const grouped =
     "| Model | Short context input | Short context output | Short context cached input | Short context 30m write | Short context 12h write | Long context input | Long context output | Long context cached input | Long context 30m write | Long context 12h write |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |";

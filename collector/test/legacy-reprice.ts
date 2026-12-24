@@ -1,5 +1,5 @@
-import { catalog, resolveRates, type Counters } from "./pricing";
-import { revisionBump } from "./subscriptions";
+import { catalog, resolveRates, type Counters } from "../src/pricing";
+import { revisionBump } from "../src/subscriptions";
 
 export type PriceRecord = Counters & {
   workspace_id: string;
@@ -10,7 +10,7 @@ export type PriceRecord = Counters & {
   occurred_at: number;
   pricing_json: string;
 };
-// Requires pricing_pending; see pendingPricingProbe in retention.ts.
+// Requires pricing_pending.
 export const pendingPrices = `SELECT workspace_id,id,provider,model,measurement_kind,occurred_at,
   input,output,cache_read,cache_write_5m,cache_write_1h,pricing_json FROM usage_records INDEXED BY pricing_pending
   WHERE archived=0 AND pricing_version='' ORDER BY workspace_id,id LIMIT 200`;
