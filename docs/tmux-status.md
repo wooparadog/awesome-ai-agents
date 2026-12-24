@@ -1,88 +1,33 @@
-# How the tmux status integration works
+# tmux status reference and troubleshooting
 
-This page explains how a window label learns that an agent needs you, and how to trace a
-label that looks wrong. To set it up or restyle it, see [tmux.md](tmux.md).
-
-## Overview
-
-```text
-Claude Code / Codex
-   | hook: ai-agents tmux-hook AGENT EVENT, payload on stdin
-   v
-state/tmux/<pane>.json  <-------  ai-agents daemon  <---  ~/.claude/sessions/<pid>.json
-   |                              (settles requests        (watched while a Claude
-   |                               no hook will clear)     request is open)
-   v
-tmux pane option @ai_agent = permission | finished | unset
-   |
-   v
-#{E:@ai_agents_style} in your window format
-```
-
-Hooks do most of the work. The daemon covers only what no hook reports: a Claude prompt
-that was answered or withdrawn, and an agent that was killed. This path is separate from
-[reporting](architecture.md): nothing in it is queued or uploaded.
-
-| Part | Where |
-| --- | --- |
-| Hook, state and status watching | [`tmux.rs`](../reporters/rust/src/tmux.rs) |
-| Daemon timer and wake-up | [`daemon.rs`](../reporters/rust/src/daemon.rs) |
-| Hook registration (`TMUX_EVENTS`) | [`install.py`](../reporters/rust/install.py) |
-| Label styles | [`ai-agents.conf`](../reporters/rust/tmux/ai-agents.conf) |
+For tracing a window label that looks wrong, or changing how labels are set. To set the
+feature up or restyle it, see [tmux.md](tmux.md); for how it works and why, see
+[tmux-design.md](tmux-design.md#highlight).
 
 ## The pane option
 
-`@ai_agent` is the whole interface to tmux, so any format or script can use it:
+`@ai_agent` is `permission`, `finished` or unset. It belongs to a pane, not a window, and
+is the whole interface to tmux, so any format or script can use it:
 
 ```sh
 tmux list-panes -a -F '#{pane_id} #{window_name} [#{@ai_agent}]'
 ```
 
-It belongs to a pane, not a window. The style joins the values of a window's panes with
-`#{P:...}` and looks for `permission` first. tmux therefore works out the label itself
-when a pane closes or moves, and no hook has to know about the other panes.
+## When a request is dropped
 
-## When an agent asks
-
-1. The hook reads `TMUX` and `TMUX_PANE`. Outside tmux it stops there.
-2. It finds the agent among its parent processes and identifies it by boot ID, process ID
-   and start time, so that a reused process ID is never mistaken for it.
-3. It updates the pane's state file under a lock. An event that changes nothing, such as a
-   tool call that never asked, ends here without running tmux.
-4. Before it first marks a pane for an agent, it checks that the pane's own process is an
-   ancestor of the agent. Agents hosted by a shared background server inherit the
-   `TMUX_PANE` of an unrelated pane, and fail this check.
-5. It sets or unsets `@ai_agent`, and wakes the daemon if a Claude request is open.
-
-A hook prints nothing and always succeeds, so it cannot influence the agent. It waits at
-most 500 ms for the lock and 800 ms for each tmux command, within its 3-second timeout.
-
-## When the request is over
-
-Each request is stored with its session, its scope (the Claude subagent or Codex turn)
-and a digest of the tool call. Events remove only the requests they settle; the
+Hook events remove only the requests they settle; the
 [table in tmux.md](tmux.md#how-a-request-is-cleared) lists which event does what.
 
-No Claude hook runs when a prompt is approved, nor when a subagent is stopped with its
-prompt open. Claude does record its state in `~/.claude/sessions/<pid>.json`, or under
-`CLAUDE_CONFIG_DIR` if set. `status` is `waiting` while any prompt is open, and `busy`,
-`idle` or `shell` otherwise.
-
-While a Claude request is open, the daemon watches that directory with inotify and drops
-the process's requests once all of these hold:
+The daemon also drops a Claude process's requests, using its
+`~/.claude/sessions/<pid>.json` (or the same path under `CLAUDE_CONFIG_DIR`), once all of
+these hold:
 
 - the file's `pid` and `procStart` match the agent;
-- `status` is present and is not `waiting`;
-- the request is at least two seconds old. The hook runs slightly before Claude writes
-  `waiting`, so an earlier reading could be out of date.
+- `status` is present and is not `waiting`. Seen so far: `busy`, `idle`, `shell`;
+- the request is at least two seconds old.
 
-It checks as soon as the file changes, when a new request turns two seconds old, and once
-a minute in case a change was missed. The watch is removed when no Claude request is open.
-In real sessions the label cleared about 0.06 s after an answer in the terminal.
-
-The file is not a documented Claude Code interface, so it can only clear a request, never
-create one. If it is missing or unreadable, the hooks still work alone. Codex has no
-equivalent that we know of.
+It checks when a file in that directory changes, when a new request turns two seconds
+old, and once a minute. The directory is watched only while a Claude request is open.
 
 ## State files
 

@@ -1,7 +1,8 @@
 # tmux integration design
 
 How the tmux features work and why, for whoever changes them next. To set them up, see
-[highlighting and window names](tmux.md) and [restoring sessions](tmux-restore.md).
+[highlighting and window names](tmux.md) and [restoring sessions](tmux-restore.md). For
+state files and tracing a wrong label, see the [status reference](tmux-status.md).
 
 ## Three independent parts
 
