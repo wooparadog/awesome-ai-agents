@@ -553,3 +553,6 @@ missing. All five machines now run the build from commit `433727c`, SHA-256
 `aaf243a845a8c5fa5de2e33974e4d6f8e9f6bd77e5bbb5fb7eed10ce0d03405f`. Three combined Haiku 5.5
 records accepted by the old Worker instance had lost `prompt_tokens` and used the
 long-prompt price; the field was restored and they were repriced.
+
+Codex session names followed the same day. All five machines run the build from commit
+`c85f324`, SHA-256 `cdf20da195f4867383680b88ce77ac0e774843f45c9ec06d3834481571115767`.
