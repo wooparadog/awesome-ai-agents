@@ -12,6 +12,9 @@ the window's label shows whether it needs you, even in a background window.
 In a window with several panes, permission outranks finished. Visiting a window
 clears nothing: the highlight follows the request, not your focus.
 
+[How the tmux status integration works](tmux-status.md) covers the internals and how to
+trace a label that looks wrong.
+
 It needs the [Rust reporter](../reporters/rust/README.md) on Linux and tmux 3.0 or
 newer (tested with 3.8a). The legacy shell reporter does not support it.
 
