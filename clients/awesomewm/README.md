@@ -1,7 +1,7 @@
 # AwesomeWM client
 
-A wibar viewer for the AI Agent Collector. Hover for per-agent and per-machine
-sessions and usage; right-click to refresh. Requires AwesomeWM, Lua with `lgi`,
+A wibar viewer for the AI Agent Collector. Hover for the sessions on each machine
+and today's usage per agent; right-click to refresh. Requires AwesomeWM, Lua with `lgi`,
 and the libsoup 3 introspection package (`Soup-3.0`) for cloud access.
 
 ![AwesomeWM indicator and popup](assets/screenshot.png)
@@ -56,16 +56,22 @@ boundaries. The handle exposes `widget`, `state`, `update()`, `show_popup()`,
 | `cloud.url`, `cloud.token_file` | Collector URL and private read credential |
 | `settings(state, widget)` | Render the wibar label |
 | `widget` | Existing widget; defaults to a textbox |
-| `colors` | Popup colors: `asking`, `done`, `dim` |
-| `notification_preset` | AwesomeWM notification preset |
+| `colors` | Popup colors: `asking`, `busy`, `done`, `dim` |
+| `notification_preset` | Popup `font`, `fg`, `bg`, `position`, `border_color`, `border_width`, `shape`, and `opacity`; each defaults to the theme's notification style |
 | `notify_finished` | Notify when a live run on another machine goes from busy to done (default `true`; `false` disables; a table is merged into the `naughty.notify` arguments, e.g. `{ app_name = "awesome" }`) |
 | `local_installations` | Installation IDs or machine names treated as this desktop and never announced; defaults to the reporter config's `installation_id` and the hostname |
 | `popup_max_width` | Maximum popup width in pixels; defaults to DPI-scaled 1,000 and is capped at 80% of the screen work area |
 
-The popup grows with its content up to that limit and wraps longer lines only
-when needed. Short content keeps a smaller popup. Custom notification display
-handlers should respect `notification.preset.max_width` and use a `max` width
-constraint rather than forcing a fixed width.
+The popup groups open sessions by machine, with a machine that needs you first and
+the others in alphabetical order. Within a machine, sessions that need you come
+first, then working, then finished ones, most recently active first. The time
+beside the state is how long ago the session was last active, as of the last
+update. A machine's token count covers its open sessions; the totals below cover
+the whole reporting day, including sessions that have ended.
+
+The popup is as wide as its content needs, up to the limit, and shortens long
+project names from the start. It is drawn by the widget itself, so custom
+notification display handlers do not see it.
 
 ## Legacy local mode
 
@@ -86,7 +92,9 @@ hook first reports them. `sessions.log()` exposes recent local events for debugg
 
 | File | Responsibility |
 | --- | --- |
-| `init.lua` | Wibar and popup presentation |
+| `init.lua` | Wibar widget, options, and event wiring |
+| `format.lua` | Popup contents: grouping, order, labels, and numbers |
+| `popup.lua` | Popup layout and placement |
 | `cloud.lua`, `cloud_state.lua` | Collector transport, reconnects, and local freshness expiry |
 | `finished.lua` | Detects remote runs that finished a turn, for notifications |
 | `local-hook.sh`, `sessions.lua` | Legacy local event transport and session tracking |
@@ -105,6 +113,7 @@ stylua --config-path clients/awesomewm/stylua.toml --check init.lua clients/awes
 lua5.4 clients/awesomewm/tests/cloud_state.lua
 lua5.4 clients/awesomewm/tests/entrypoints.lua
 lua5.4 clients/awesomewm/tests/finished.lua
+lua5.4 clients/awesomewm/tests/format.lua
 lua5.4 clients/awesomewm/tests/cloud_smoke.lua http://127.0.0.1:8787 /path/to/read.token
 ```
 

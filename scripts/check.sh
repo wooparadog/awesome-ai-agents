@@ -21,3 +21,4 @@ stylua --config-path clients/awesomewm/stylua.toml --check init.lua clients/awes
 lua5.4 clients/awesomewm/tests/cloud_state.lua
 lua5.4 clients/awesomewm/tests/entrypoints.lua
 lua5.4 clients/awesomewm/tests/finished.lua
+lua5.4 clients/awesomewm/tests/format.lua

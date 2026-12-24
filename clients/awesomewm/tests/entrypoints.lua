@@ -1,6 +1,6 @@
 -- Loading either entry point must resolve the same client without starting it.
 package.path = "./?.lua;./?/init.lua;" .. package.path
-for _, name in ipairs({ "wibox", "awful", "naughty", "gears" }) do
+for _, name in ipairs({ "wibox", "awful", "naughty", "gears", "beautiful" }) do
   package.preload[name] = function()
     return {}
   end
