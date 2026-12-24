@@ -25,6 +25,9 @@ and the window formats in `~/.tmux.conf.local`.
 All machines also [name windows after their session](tmux.md#name-windows-after-their-session)
 through `~/.config/tmux/ai-agents-names.conf`.
 
+ArchDell also runs [`claude-tmux`](tmux-restore.md), linked from
+`~/Codes/github.com/wooparadog/awesome-ai-agents`, with `claude-tmux-save.timer`.
+
 Recreating `~/.codex` removes `hooks.json` even when `config.toml` is carried
 over, and Codex sessions then silently stop being reported. This happened on
 Rain and ArchDell in December. To register hooks again without touching the

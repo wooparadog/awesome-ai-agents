@@ -1,0 +1,10 @@
+[Unit]
+Description=Snapshot Claude Code and Codex tmux sessions every 10 minutes
+
+[Timer]
+OnStartupSec=10min
+OnUnitActiveSec=10min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

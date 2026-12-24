@@ -1,0 +1,303 @@
+#!/usr/bin/python3 -I
+"""Snapshot and restore the Claude Code and Codex sessions that run inside tmux.
+
+  claude-tmux save                    record every session in tmux (run by a systemd timer)
+  claude-tmux list                    show the saved snapshots, newest first
+  claude-tmux restore 01-watch        rebuild one tmux session and resume its sessions
+  claude-tmux restore --all           rebuild all of them
+      --dry-run    only show the plan        --yes    do not ask
+      --from NAME  use a given snapshot from `list`
+
+Restore uses the newest snapshot taken under an earlier tmux server, and skips
+sessions that are already running. Resumed Claude sessions keep their cron jobs,
+unless Claude was closed with "Exit and stop tasks".
+
+Environment: CLAUDE_TMUX_SOCKET (tmux -L name), CLAUDE_TMUX_STATE (snapshot folder),
+CLAUDE_TMUX_CMD and CLAUDE_TMUX_CODEX_CMD (default "claude" and "codex", run by your
+interactive $SHELL so aliases apply).
+"""
+import argparse, json, os, pwd, re, shlex, subprocess, sys, time
+from pathlib import Path
+
+HOME = Path.home()
+CLAUDE = HOME / ".claude"
+STATE = Path(os.environ.get("CLAUDE_TMUX_STATE") or HOME / ".local/state/claude-tmux")
+SOCKET = os.environ.get("CLAUDE_TMUX_SOCKET")
+CODEX = HOME / ".codex"
+RESUME = {
+    "claude": (os.environ.get("CLAUDE_TMUX_CMD") or "claude") + " --resume",
+    "codex": (os.environ.get("CLAUDE_TMUX_CODEX_CMD") or "codex") + " resume",
+}
+SHELL = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell or "/bin/sh"
+KEEP = 100
+SEP = "\x1f"
+
+
+def tmux(*args, check=True):
+    base = ["tmux"] + (["-L", SOCKET] if SOCKET else [])
+    r = subprocess.run(base + list(args), capture_output=True, text=True)
+    if check and r.returncode:
+        sys.exit(f"tmux {args[0]} failed: {r.stderr.strip()}")
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def server_id():
+    pid = tmux("display-message", "-p", "#{pid}", check=False)
+    if not pid:
+        return None
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text()[:8]
+    return f"{boot}-{pid}"
+
+
+def proc_stat(pid):
+    """(parent pid, start time) of a process, or None."""
+    try:
+        f = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        return int(f[1]), f[19]
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def transcript(sid, agent="claude"):
+    if agent == "codex":
+        return next(iter((CODEX / "sessions").glob(f"*/*/*/rollout-*{sid}*.jsonl")), None)
+    return next(iter((CLAUDE / "projects").glob(f"*/{sid}.jsonl")), None)
+
+
+def codex_sessions():
+    """(pid, session id, folder) of each interactive Codex. It has no session
+    registry, but keeps the transcripts of its open threads open."""
+    out, root = [], str(CODEX / "sessions") + "/"
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if (proc / "comm").read_text().strip() != "codex":
+                continue
+            files = {os.readlink(fd) for fd in (proc / "fd").iterdir()}
+        except OSError:
+            continue
+        found = []
+        for f in files:
+            if not (f.startswith(root) and f.endswith(".jsonl")):
+                continue
+            try:
+                with open(f) as h:
+                    m = json.loads(h.readline())["payload"]
+                src = m.get("source")
+                # A subagent's transcript names the main thread in session_id.
+                main = src == "cli"
+                if main or (isinstance(src, dict) and "subagent" in src):
+                    sid = m["id"] if main else m["session_id"]
+                    found.append((main, os.path.getmtime(f), sid, m.get("cwd")))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        if found:
+            _, _, sid, cwd = max(found, key=lambda x: x[:2])
+            out.append((int(proc.name), sid, cwd))
+    return out
+
+
+def live_sessions():
+    out = []
+    for p in (CLAUDE / "sessions").glob("*.json"):
+        try:
+            s = json.loads(p.read_text())
+            pid, sid = s["pid"], s["sessionId"]
+        except (OSError, ValueError, KeyError):
+            continue
+        st = proc_stat(pid)
+        if st and s.get("kind") == "interactive" and str(s.get("procStart", st[1])) == st[1]:
+            out.append((pid, sid, s))
+    return out
+
+
+def collect():
+    fmt = SEP.join("#{%s}" % k for k in (
+        "pane_pid", "session_name", "window_index", "pane_index", "window_name", "automatic-rename",
+        "pane_current_path"))
+    raw = tmux("list-panes", "-a", "-F", fmt, check=False)
+    panes = {}
+    for line in (raw or "").splitlines():
+        f = line.split(SEP)
+        if len(f) == 7:
+            panes[int(f[0])] = f[1:]
+    entries = []
+
+    def pane_of(p):
+        while p and p > 1 and p not in panes:
+            st = proc_stat(p)
+            p = st[0] if st else None
+        return p
+
+    for pid, sid, cwd in codex_sessions():
+        p = pane_of(pid)
+        if p in panes and transcript(sid, "codex"):
+            sess, win, pane, wname, auto, path = panes[p]
+            entries.append({"tmux_session": sess, "window": int(win), "pane": int(pane),
+                            "window_name": wname, "auto_name": auto == "1", "cwd": cwd or path, "session_id": sid,
+                            "name": None, "agent": "codex"})
+    for pid, sid, s in live_sessions():
+        p, t = pane_of(pid), transcript(sid)
+        if p not in panes or not t:       # not in tmux, or nothing to resume yet
+            continue
+        sess, win, pane, wname, auto, path = panes[p]
+        # --resume only finds a session from the folder it was started in, and
+        # Claude names the transcript folder after that path.
+        cwd = next((c for c in (s.get("cwd"), path) if c and
+                    re.sub(r"[^A-Za-z0-9]", "-", c) == t.parent.name), s.get("cwd") or path)
+        entries.append({"tmux_session": sess, "window": int(win), "pane": int(pane),
+                        "window_name": wname, "auto_name": auto == "1", "cwd": cwd,
+                        "session_id": sid, "name": s.get("name"), "agent": "claude"})
+    return sorted(entries, key=lambda e: (e["tmux_session"], e["window"], e["pane"]))
+
+
+def snapshots():
+    out = []
+    for p in STATE.glob("*.json"):
+        try:
+            d = json.loads(p.read_text())
+            d["file"] = p
+            d["entries"], d["last_seen"], d["server"]
+            out.append(d)
+        except (OSError, ValueError, KeyError):
+            print(f"warning: skipping unreadable snapshot {p}", file=sys.stderr)
+    return sorted(out, key=lambda d: d["last_seen"], reverse=True)
+
+
+def write(path, data):
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    d = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(d)
+    finally:
+        os.close(d)
+
+
+def layout(entries):
+    """What makes a snapshot distinct: names that change by themselves do not."""
+    return [{k: v for k, v in e.items() if k != "name" and not (k == "window_name" and e.get("auto_name"))}
+            for e in entries]
+
+
+def save():
+    server, entries = server_id(), collect()
+    if not server or not entries:          # never replace good data with nothing
+        print("no Claude or Codex sessions in tmux; nothing saved")
+        return
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    now, old = time.time(), snapshots()
+    if old and old[0]["server"] == server and layout(old[0]["entries"]) == layout(entries):
+        d, path = old[0], old[0]["file"]
+        d = {k: v for k, v in d.items() if k != "file"} | {"last_seen": now, "entries": entries}
+    else:                                  # layout changed: keep the earlier one
+        stem = time.strftime("%Y%m%d-%H%M%S")
+        path, n = STATE / f"{stem}.json", 1
+        while path.exists():
+            n += 1
+            path = STATE / f"{stem}-{n}.json"
+        d = {"server": server, "first_seen": now, "last_seen": now, "entries": entries}
+    write(path, d)
+    for s in old[KEEP:]:
+        s["file"].unlink(missing_ok=True)
+    print(f"saved {len(entries)} sessions to {path}")
+
+
+def stamp(t):
+    return time.strftime("%m-%d %H:%M", time.localtime(t))
+
+
+def show_list():
+    cur = server_id()
+    for d in snapshots():
+        n = {}
+        for e in d["entries"]:
+            n[e["tmux_session"]] = n.get(e["tmux_session"], 0) + 1
+        print(f"{d['file'].stem}  {stamp(d['first_seen'])} to {stamp(d['last_seen'])}  "
+              + ", ".join(f"{k}: {v}" for k, v in n.items())
+              + ("  (current tmux server)" if d["server"] == cur else ""))
+
+
+def restore(a):
+    if not a.sessions and not a.all:
+        sys.exit("name a tmux session to restore, or use --all")
+    snaps, cur = snapshots(), server_id()
+    want = lambda e: a.all or e["tmux_session"] in a.sessions
+    if a.source:
+        pool = [d for d in snaps if d["file"].stem == a.source]
+    else:
+        pool = [d for d in snaps if d["server"] != cur and any(map(want, d["entries"]))]
+    if not pool:
+        sys.exit("no matching snapshot from an earlier tmux server; see `claude-tmux list`, then use --from")
+    snap = pool[0]
+    print(f"snapshot {snap['file'].stem}, last confirmed {stamp(snap['last_seen'])}")
+    missing = set(a.sessions) - {e["tmux_session"] for e in snap["entries"]}
+    if missing:
+        print(f"warning: not in this snapshot: {', '.join(sorted(missing))}")
+
+    running, todo = {sid for _, sid, _ in live_sessions() + codex_sessions()}, []
+    for e in filter(want, snap["entries"]):
+        agent = e.get("agent", "claude")   # older snapshots only had Claude
+        why = ("already running" if e["session_id"] in running else
+               "transcript is gone" if not transcript(e["session_id"], agent) else
+               "folder is gone" if not os.path.isdir(e["cwd"]) else None)
+        print(f"  {'skip   ' if why else 'restore'} {e['tmux_session']}: {e['window_name']}  [{agent}]  "
+              f"{e['session_id']}  {e['cwd']}" + (f"  ({why})" if why else ""))
+        if not why:
+            todo.append(e)
+
+    # A slow shutdown can be snapshotted half way: point out what vanished just before.
+    kept = {e["session_id"] for e in snap["entries"]}
+    for d in snaps:
+        if d["server"] == snap["server"] and 0 < snap["first_seen"] - d["last_seen"] < 1800:
+            lost = [e["window_name"] for e in d["entries"] if want(e) and e["session_id"] not in kept]
+            if lost:
+                print(f"note: closed shortly before this snapshot: {', '.join(lost)} (--from {d['file'].stem})")
+                break
+    if not todo:
+        print("nothing to restore")
+        return
+    if a.dry_run:
+        return
+    if not a.yes and input(f"Resume {len(todo)} sessions? [y/N] ").strip().lower() != "y":
+        sys.exit("cancelled")
+
+    for i, e in enumerate(todo):
+        if i:
+            time.sleep(a.delay)            # do not start them all at once
+        # An interactive shell, so aliases apply; it leaves a shell behind like before.
+        inner = f"{RESUME[e.get('agent', 'claude')]} {shlex.quote(e['session_id'])}; exec {shlex.quote(SHELL)}"
+        run = f"exec {shlex.quote(SHELL)} -ic {shlex.quote(inner)}"
+        name, sess = e["window_name"], e["tmux_session"]
+        if tmux("has-session", "-t", f"={sess}", check=False) is None:
+            new = ["new-session", "-d", "-s", sess]
+        else:
+            new = ["new-window", "-d", "-t", f"={sess}:"]
+        window = tmux(*new, "-P", "-F", "#{window_id}", "-n", name, "-c", e["cwd"], run)
+        if e.get("auto_name"):             # naming a window stops tmux from renaming it
+            tmux("set-option", "-wu", "-t", window, "automatic-rename")
+        print(f"started {sess}: {name}")
+    print("Done. Check each window. Ask Claude sessions to check CronList and restart their monitors.")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("save")
+    sub.add_parser("list")
+    r = sub.add_parser("restore")
+    r.add_argument("sessions", nargs="*")
+    r.add_argument("--all", action="store_true")
+    r.add_argument("--dry-run", action="store_true")
+    r.add_argument("--yes", action="store_true")
+    r.add_argument("--from", dest="source")
+    r.add_argument("--delay", type=float, default=3)
+    a = p.parse_args()
+    {"save": save, "list": show_list, "restore": lambda: restore(a)}[a.cmd]()
+
+
+if __name__ == "__main__":
+    main()

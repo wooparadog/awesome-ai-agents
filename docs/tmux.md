@@ -138,6 +138,12 @@ does not answer. They never decide a permission request. State is kept in the
 reporter's private state directory, with a digest in place of each tool call, and is
 never uploaded.
 
+## Restore sessions after a reboot
+
+[`claude-tmux`](tmux-restore.md) is a separate tool that reopens these windows and
+resumes their conversations. It needs neither the reporter nor the hooks on this page.
+[tmux-design.md](tmux-design.md) explains how all three features work.
+
 ## Remove
 
 ```sh

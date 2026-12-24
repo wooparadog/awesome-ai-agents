@@ -1,0 +1,7 @@
+[Unit]
+Description=Snapshot the Claude Code and Codex sessions running in tmux
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/claude-tmux save
+TimeoutStartSec=60

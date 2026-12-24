@@ -14,6 +14,8 @@ clients; desktop integrations must not define server behavior.
 - `clients/<name>/`: presentation, read credentials, snapshot requests, WebSocket
   subscriptions, reconnect handling, and packaging. A viewer should not parse
   agent transcripts or recalculate authoritative costs.
+- `tools/<name>/`: standalone local utilities. They work without a collector, a
+  reporter, or a viewer, and send nothing.
 - `docs/client-protocol.md`: public v1 contract. Update it alongside API changes.
   Preserve compatibility for existing consumers or version a breaking change.
 
@@ -38,7 +40,7 @@ pnpm test
 ```
 
 To check all components, also install Rust 1.89 or newer, Python 3, the shell reporter's Linux runtime
-dependencies, ShellCheck, StyLua, and Lua 5.4 with `lgi` and libsoup 3 introspection:
+dependencies, tmux, ShellCheck, StyLua, and Lua 5.4 with `lgi` and libsoup 3 introspection:
 
 ```sh
 ./scripts/check.sh

@@ -57,7 +57,8 @@ finishes. [Set it up](clients/awesomewm/README.md).
 ### tmux
 
 Optionally [highlight the tmux windows](docs/tmux.md) whose agent needs attention, and
-name windows after their session.
+name windows after their session. [`claude-tmux`](docs/tmux-restore.md) brings the
+windows and their conversations back after a reboot or crash.
 
 ### Build your own
 
@@ -106,6 +107,7 @@ flowchart LR
 | [`collector/`](collector/) | Worker, D1 migrations, authentication, accounting, WebSocket subscriptions, provisioning, server tests |
 | [`reporters/`](reporters/README.md) | Agent integrations that submit observations; the Linux Rust daemon and legacy shell reporter |
 | [`clients/`](clients/README.md) | Interfaces that consume the collector; the web panel and AwesomeWM |
+| [`tools/`](tools/) | Standalone local utilities; [`claude-tmux`](docs/tmux-restore.md) restores agent sessions in tmux |
 | [`docs/`](docs/) | Architecture, public client protocol, and migration guide |
 | [`scripts/`](scripts/) | Repository-wide local checks |
 
