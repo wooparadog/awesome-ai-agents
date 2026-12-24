@@ -134,12 +134,12 @@ pub fn report(paths: &Paths, agent: &str, event: &str) -> Result<()> {
         value["id"].as_str().unwrap()
     );
     store::write(&paths.state.join("inbox").join(name), &value)?;
-    wake(paths);
+    wake(paths, b"wake");
     Ok(())
 }
-pub fn wake(paths: &Paths) {
+pub fn wake(paths: &Paths, reason: &[u8]) {
     if let Ok(socket) = UnixDatagram::unbound() {
         let _ = socket.set_nonblocking(true);
-        let _ = socket.send_to(b"wake", paths.socket());
+        let _ = socket.send_to(reason, paths.socket());
     }
 }

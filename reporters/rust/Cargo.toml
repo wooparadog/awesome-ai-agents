@@ -11,6 +11,7 @@ anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+rustix = { version = "1", features = ["fs"] }
 uuid = { version = "1", features = ["v4"] }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "signal", "macros"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "socks"] }

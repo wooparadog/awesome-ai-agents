@@ -109,14 +109,15 @@ and by tool call, so answering one never hides another.
 | What happened | Claude Code | Codex |
 | --- | --- | --- |
 | Approved, and the tool completed | `PostToolUse` | `PostToolUse` |
-| Approved, but the tool is still running | Claude's own status, within about a minute | Not reported |
+| Approved, but the tool is still running | Claude's own status, at once | Not reported |
 | Refused | `Interrupt`, or `PostToolBatch` when refused with feedback or in a subagent | `Interrupt` |
 | Turn over, next prompt, or exit | `Stop`, `StopFailure`, `SubagentStop`, `UserPromptSubmit`, `SessionEnd` | `Stop`, `SubagentStop`, `UserPromptSubmit`, `SessionEnd` |
 
 Claude runs no hook when a prompt is approved, or when a subagent is stopped while its
-prompt is open. As a fallback, the daemon therefore reads `~/.claude/sessions/<pid>.json`
-once a minute while a Claude request is highlighted, and clears the request when Claude
-no longer says it is waiting, wherever it was answered. Claude Code does not document this
+prompt is open. While a Claude request is highlighted, the daemon therefore watches
+`~/.claude/sessions/<pid>.json` for changes, and clears the request when Claude no longer
+says it is waiting, wherever it was answered. It also checks once a minute in case a
+change was missed. Claude Code does not document this
 file: without it, or without a running daemon, only the hooks above clear a request.
 
 If an agent is killed without a `SessionEnd`, the daemon clears its pane at its next

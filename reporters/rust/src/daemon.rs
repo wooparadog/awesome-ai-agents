@@ -18,7 +18,6 @@ use tokio::{
     time::{Instant, sleep_until},
 };
 const RECONCILE: Duration = Duration::from_secs(30);
-const TMUX: Duration = Duration::from_secs(60);
 const HEARTBEAT: Duration = Duration::from_secs(300);
 const HORIZON: u64 = 7 * 86400 * 1000;
 // A run whose agent process was never identified cannot be checked for exit.
@@ -753,6 +752,7 @@ pub async fn run(paths: Paths) -> Result<()> {
     let mut inflight = false;
     let mut next_reconcile = Instant::now();
     let mut next_tmux = Instant::now();
+    let mut watcher = tmux::Watcher::new().ok();
     let mut next_presence = Instant::now()
         + Duration::from_millis(
             engine.last_presence["observed_at"]
@@ -779,8 +779,7 @@ pub async fn run(paths: Paths) -> Result<()> {
         }
         if Instant::now() >= next_tmux {
             // Presentation only: a failure must not affect reporting.
-            let _ = tmux::reconcile(&paths);
-            next_tmux = Instant::now() + TMUX;
+            next_tmux = Instant::now() + tmux::reconcile(&paths, &mut watcher).unwrap_or(RECONCILE);
         }
         if Instant::now() >= next_reconcile {
             engine.begin_scan()?;
@@ -825,7 +824,12 @@ pub async fn run(paths: Paths) -> Result<()> {
         tokio::select! {
             _=terminate.recv()=>break,
             _=interrupt.recv()=>break,
-            received=socket.recv(&mut buffer)=>{let n=received?; if &buffer[..n]==b"reconcile" {next_reconcile=Instant::now(); next_tmux=next_reconcile;}},
+            received=socket.recv(&mut buffer)=>{let n=received?; match &buffer[..n] {
+                b"reconcile"=>{next_reconcile=Instant::now(); next_tmux=next_reconcile;},
+                b"tmux"=>next_tmux=Instant::now(),
+                _=>{},
+            }},
+            _=async {match &watcher {Some(w)=>w.changed().await, None=>std::future::pending().await}}=>next_tmux=Instant::now(),
             Some(reply)=rx.recv()=>{
                 inflight=false;
                 let renewed = reply.status == 200 && reply.job.presence_summary.is_some();

@@ -6,19 +6,24 @@ use crate::{
     store::{self, Paths},
 };
 use anyhow::{Context, Result, bail};
+use rustix::fs::inotify;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Read},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::{
+        fd::OwnedFd,
+        unix::fs::{DirBuilderExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread::sleep,
     time::{Duration, Instant},
 };
+use tokio::io::unix::AsyncFd;
 
 const OPTION: &str = "@ai_agent";
 const PERMISSION: &str = "permission";
@@ -29,6 +34,8 @@ const TMUX_WAIT: Duration = Duration::from_millis(800);
 const MAX_PENDING: usize = 64;
 // Claude runs the hook a moment before its status says that it is waiting.
 const STATUS_LAG: u64 = 2000;
+// Fallback for a change that nothing announced.
+const CHECK: Duration = Duration::from_secs(60);
 
 /// One unanswered permission request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -220,6 +227,13 @@ impl Pane {
             ""
         }
     }
+    /// Open requests that Claude's status can settle.
+    fn watched(&self) -> impl Iterator<Item = &Request> {
+        self.agents
+            .values()
+            .flat_map(|a| &a.pending)
+            .filter(|r| !r.status.as_os_str().is_empty())
+    }
     fn settle(&mut self) {
         for (print, agent) in &mut self.agents {
             agent.pending.retain(|r| !r.answered(print));
@@ -381,17 +395,76 @@ pub fn hook(paths: &Paths, agent: &str, event: &str) -> Result<()> {
     if !known && state.agents.contains_key(&fingerprint) && !owns(socket, &pane, pid) {
         return Ok(());
     }
-    state.publish(&path)
+    state.publish(&path)?;
+    if state.watched().next().is_some() {
+        hooks::wake(paths, b"tmux");
+    }
+    Ok(())
+}
+/// Announces changes to the status files of agents with an open request, so that
+/// an answer shows at once without polling.
+pub struct Watcher {
+    fd: AsyncFd<OwnedFd>,
+    dirs: BTreeMap<PathBuf, i32>,
+}
+impl Watcher {
+    pub fn new() -> Result<Self> {
+        let flags = inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC;
+        Ok(Self {
+            fd: AsyncFd::new(inotify::init(flags)?)?,
+            dirs: BTreeMap::new(),
+        })
+    }
+    // Watch directories: a file that is replaced would lose its own watch.
+    fn add(&mut self, dir: &Path) {
+        let flags = inotify::WatchFlags::CLOSE_WRITE | inotify::WatchFlags::MOVED_TO;
+        if !self.dirs.contains_key(dir)
+            && let Ok(id) = inotify::add_watch(&self.fd, dir, flags)
+        {
+            self.dirs.insert(dir.to_owned(), id);
+        }
+    }
+    fn keep(&mut self, wanted: &BTreeSet<PathBuf>) {
+        let fd = &self.fd;
+        self.dirs.retain(|dir, id| {
+            wanted.contains(dir) || {
+                let _ = inotify::remove_watch(fd, *id);
+                false
+            }
+        });
+    }
+    /// Waits for a change. Which file changed does not matter to the caller.
+    pub async fn changed(&self) {
+        let mut buffer = [0; 4096];
+        loop {
+            let Ok(mut ready) = self.fd.readable().await else {
+                return std::future::pending().await;
+            };
+            let mut seen = false;
+            while rustix::io::read(&self.fd, &mut buffer).is_ok_and(|n| n > 0) {
+                seen = true;
+            }
+            ready.clear_ready();
+            if seen {
+                return;
+            }
+        }
+    }
 }
 /// Clears requests that Claude no longer waits on and panes whose agent exited
 /// without a SessionEnd hook, and retries updates tmux did not answer. Reads only
-/// local files unless something changed.
-pub fn reconcile(paths: &Paths) -> Result<()> {
+/// local files unless something changed. Returns when to check again.
+pub fn reconcile(paths: &Paths, watcher: &mut Option<Watcher>) -> Result<Duration> {
     let dir = directory(paths);
+    let mut wanted = BTreeSet::new();
+    let mut next = CHECK;
     if !dir.is_dir() || store::files(&dir)?.is_empty() {
-        return Ok(());
+        if let Some(watcher) = watcher {
+            watcher.keep(&wanted);
+        }
+        return Ok(next);
     }
-    let _lock = lock(&dir, Duration::ZERO)?;
+    let _lock = lock(&dir, Duration::from_millis(50))?;
     for path in store::files(&dir)? {
         let Ok(mut state) =
             store::read(&path).and_then(|value| Ok(serde_json::from_value::<Pane>(value)?))
@@ -400,13 +473,31 @@ pub fn reconcile(paths: &Paths) -> Result<()> {
             continue;
         };
         let before = serde_json::to_value(&state)?;
+        // Watch before reading, so that no change falls in between.
+        if let Some(watcher) = watcher {
+            for dir in state.watched().filter_map(|r| r.status.parent()) {
+                watcher.add(dir);
+            }
+        }
         state.settle();
         state.prune();
         if serde_json::to_value(&state)? != before || state.value() != state.shown {
             state.publish(&path)?;
         }
+        let now = store::now();
+        for request in state.watched() {
+            wanted.extend(request.status.parent().map(Path::to_owned));
+            // An answer given before the status could be believed.
+            let early = (request.at + STATUS_LAG).saturating_sub(now);
+            if early > 0 {
+                next = next.min(Duration::from_millis(early));
+            }
+        }
     }
-    Ok(())
+    if let Some(watcher) = watcher {
+        watcher.keep(&wanted);
+    }
+    Ok(next)
 }
 
 #[cfg(test)]

@@ -155,11 +155,14 @@ class TmuxTest(unittest.TestCase):
     def init(self):
         token = self.dir/'token'; token.write_text('id.'+'a'*43)
         subprocess.run([BIN, 'init', 'http://127.0.0.1:9', 'test', token], env=self.env, check=True, capture_output=True)
-    def status(self, name, status):
+    def status(self, name, status, replace=False):
         """What Claude records about itself, for the process in this pane."""
         out = self.dir/'pid'; self.shell(name, f'echo $$ >"{out}"'); pid = int(out.read_text())
         start = Path(f'/proc/{pid}/stat').read_text().rsplit(') ', 1)[1].split()[19]
-        (self.dir/f'claude-config/sessions/{pid}.json').write_text(json.dumps({'pid': pid, 'procStart': start, 'status': status}))
+        path = self.dir/f'claude-config/sessions/{pid}.json'
+        target = path.with_suffix('.new') if replace else path
+        target.write_text(json.dumps({'pid': pid, 'procStart': start, 'status': status}))
+        target.rename(path)
 
     def test_prompt_answered_without_a_hook_is_cleared_by_the_daemon(self):
         self.init()
@@ -172,18 +175,25 @@ class TmuxTest(unittest.TestCase):
             self.status(name, 'waiting')
         for name in ('answered', 'open', 'unknown'):
             self.ask(name, 'x', agent_id='sub')
-        reconcile = lambda: subprocess.run([BIN, 'reconcile'], env=self.env, check=True, capture_output=True)
-        # Past the point where a status is believed. The request stands in for the timer.
-        time.sleep(2.5); reconcile(); time.sleep(.5)
+        # Past the point where a status is believed.
+        time.sleep(2.5)
         for name in ('answered', 'open', 'unknown'):
             self.assertEqual(self.style(name), PERMISSION, name)
         self.status('answered', 'idle')
-        reconcile()
-        self.wait(lambda: self.style('answered') == FINISHED)
+        # Announced by the file itself: the fallback check is a minute away.
+        self.wait(lambda: self.style('answered') == FINISHED, timeout=1)
         self.assertEqual((self.style('open'), self.style('unknown')), (PERMISSION, PERMISSION))
         # A later prompt is highlighted again.
         self.status('answered', 'waiting'); self.ask('answered', 'y')
         self.assertEqual(self.style('answered'), PERMISSION)
+        # Answered before a status is believed, and with the file replaced.
+        self.status('answered', 'busy', replace=True)
+        self.wait(lambda: self.style('answered') == FINISHED, timeout=3)
+        self.assertEqual((self.style('open'), self.style('unknown')), (PERMISSION, PERMISSION))
+        # The daemon must not spin while a prompt stays open.
+        ticks = lambda: sum(map(int, Path(f'/proc/{self.daemon.pid}/stat').read_text().rsplit(') ', 1)[1].split()[11:13]))
+        before = ticks(); time.sleep(2)
+        self.assertLessEqual(ticks()-before, 5)
 
     def test_killed_agent_is_cleared_by_the_daemon(self):
         self.init()
