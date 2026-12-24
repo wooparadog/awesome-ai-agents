@@ -78,6 +78,10 @@ struct Engine {
     attempts: u32,
     single_batches: usize,
     missing_transcripts: HashMap<String, Value>,
+    /// Transcripts of runs that have not ended, as of the current scan.
+    open_transcripts: HashSet<PathBuf>,
+    /// Ended runs whose subagent usage has all been sent.
+    subagents_sent: HashSet<String>,
     last_presence: Value,
     presence_cycle: Value,
 }
@@ -223,6 +227,13 @@ impl Engine {
             self.scan_complete = true;
             self.scan
                 .extend(store::files(&self.paths.state.join("runs"))?);
+            self.open_transcripts.clear();
+            for path in &self.scan {
+                let run = store::read(path)?;
+                if let Some(p) = run["transcript"].as_str().filter(|_| run["closed"] != true) {
+                    self.open_transcripts.insert(p.into());
+                }
+            }
             self.scan
                 .extend(store::files(&self.paths.state.join("history"))?);
         }
@@ -287,7 +298,8 @@ impl Engine {
                     .transaction(vec![event, (path.clone(), run.clone())], None)?;
                 self.presence = true;
             }
-            let (complete, more) = usage::collect(&self.paths, &run, &p)?;
+            let (complete, mut more) = usage::collect(&self.paths, &run, &p)?;
+            more |= self.collect_subagents(&run, &p)?;
             if more {
                 self.scan.push_back(path.clone());
             } else if !complete {
@@ -300,6 +312,23 @@ impl Engine {
             self.clear_missing_transcript(&run, "closed_without_observed_transcript");
         }
         self.finish_scan()
+    }
+    /// Returns whether more subagent usage is ready to read.
+    fn collect_subagents(&mut self, run: &Value, transcript: &Path) -> Result<bool> {
+        let closed = run["closed"] == true;
+        let id = run["run_id"].as_str().unwrap_or("");
+        // Every run of a session shares its subagents. Prefer the one in progress.
+        if run["agent"] != "claude"
+            || closed
+                && (self.open_transcripts.contains(transcript) || self.subagents_sent.contains(id))
+        {
+            return Ok(false);
+        }
+        let (more, sent) = usage::collect_subagents(&self.paths, run, transcript)?;
+        if closed && sent {
+            self.subagents_sent.insert(id.to_owned());
+        }
+        Ok(more)
     }
     // Closes a run locally and queues the SessionEnd that closes it remotely.
     fn end_run(
@@ -762,6 +791,8 @@ pub async fn run(paths: Paths) -> Result<()> {
         attempts,
         single_batches: 0,
         missing_transcripts: HashMap::new(),
+        open_transcripts: HashSet::new(),
+        subagents_sent: HashSet::new(),
         last_presence: store::read(&paths.state.join("presence-last.json")).unwrap_or(Value::Null),
         presence_cycle: Value::Null,
     };

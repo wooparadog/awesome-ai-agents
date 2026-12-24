@@ -43,6 +43,19 @@ The hourly pricing probe and repricing queue pin the partial `pricing_pending`
 index; without it they read every retained record. Regression tests assert the
 long-stream ingest cost and both pricing query read counts.
 
+### Subagents and rate limiting
+
+By December 24 a busy day wrote about 100,000 rows, before counting Claude subagents,
+which make most requests: up to 5,000 a day on one machine. The Rust reporter therefore
+combines subagent usage and sends it at most every ten minutes per session, instead of
+one record per request. The request rate limit moved from a D1 counter, about a tenth of
+all writes, to a Workers rate limiting binding. That binding counts per Cloudflare
+location, so the limit of 600 requests per minute is approximate.
+
+Migration `0021_prices_20261224.sql` repriced Claude Opus 5.6 as a group. Its records
+shared one billing context, so moving whole daily buckets replaced about 12 written
+rows per record with two.
+
 ## Write path and correctness
 
 `usage_records` keeps short-lived deduplication and cumulative evidence.

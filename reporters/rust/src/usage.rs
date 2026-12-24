@@ -2,6 +2,7 @@ use crate::store::{self, Paths};
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::{
+    collections::HashSet,
     fs::{self, File},
     io::{Read, Seek, SeekFrom},
     os::unix::fs::MetadataExt,
@@ -9,6 +10,10 @@ use std::{
 };
 const CHUNK: usize = 1024 * 1024;
 const MAX_LINE: usize = 16 * 1024 * 1024;
+// Each stored record costs the collector many row writes, and subagents make most
+// requests, so their usage is combined and sent at most this often per session.
+const SUBAGENT_INTERVAL: u64 = 10 * 60 * 1000;
+const SUBAGENT_SEEN: usize = 4000;
 fn n(v: &Value, k: &str) -> u64 {
     v[k].as_u64().unwrap_or(0)
 }
@@ -280,14 +285,194 @@ fn queue(paths: &Paths, records: &[Value]) -> Result<()> {
     if records.is_empty() {
         return Ok(());
     }
+    let (path, value) = outbox(paths, records);
+    store::write(&path, &value)
+}
+fn outbox(paths: &Paths, records: &[Value]) -> (PathBuf, Value) {
     let value = json!({"kind":"usage","records":records});
-    store::write(
-        &paths
-            .state
-            .join("outbox")
-            .join(format!("usage-{}.json", store::hash(&value.to_string()))),
-        &value,
-    )
+    let name = format!("usage-{}.json", store::hash(&value.to_string()));
+    (paths.state.join("outbox").join(name), value)
+}
+fn subagent_files(dir: &Path, depth: u8, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if kind.is_dir() && depth > 0 {
+            subagent_files(&entry.path(), depth - 1, found);
+        } else if kind.is_file() && name.starts_with("agent-") && name.ends_with(".jsonl") {
+            found.push(entry.path());
+        }
+    }
+}
+/// Complete lines after `offset`, at most `limit` bytes unless one line is longer, and
+/// whether the file goes on beyond what was read.
+fn complete_lines(path: &Path, offset: u64, limit: usize) -> Result<(Vec<u8>, bool)> {
+    let mut file = File::open(path)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::new();
+    loop {
+        let read = (&mut file).take(limit as u64).read_to_end(&mut bytes)?;
+        if let Some(last) = bytes.iter().rposition(|&b| b == b'\n') {
+            bytes.truncate(last + 1);
+            return Ok((bytes, read == limit));
+        }
+        if read < limit {
+            bytes.clear(); // The agent is still writing this line.
+            return Ok((bytes, false));
+        }
+        if bytes.len() >= MAX_LINE {
+            return Ok((bytes, true)); // Skipped as an invalid record.
+        }
+    }
+}
+/// Claude writes each subagent to its own transcript beside the session's. Combine
+/// their requests by hour, model, billing metadata and prompt size. The combined
+/// records have no provider ID, so progress is kept per session rather than per run
+/// and is saved in the same transaction as the records it produced.
+/// Returns whether more input is ready, and whether everything has been sent.
+pub fn collect_subagents(paths: &Paths, run: &Value, transcript: &Path) -> Result<(bool, bool)> {
+    let dir = transcript.with_extension("").join("subagents");
+    let mut files = Vec::new();
+    subagent_files(&dir, 3, &mut files);
+    if files.is_empty() {
+        return Ok((false, true));
+    }
+    files.sort();
+    let rid = run["run_id"].as_str().unwrap_or("");
+    let session = transcript.file_stem().unwrap_or_default().to_string_lossy();
+    let key = store::hash(&format!("subagents\n{}", dir.display()));
+    let state_path = paths.state.join("cursors").join(format!("{key}.json"));
+    let mut state = if state_path.exists() {
+        store::read(&state_path)?
+    } else {
+        json!({"version":1,"files":{},"seen":[],"groups":{},"since":null})
+    };
+    let mut order: Vec<String> = serde_json::from_value(state["seen"].take())?;
+    let mut seen: HashSet<String> = order.iter().cloned().collect();
+    let (mut budget, mut more, mut changed) = (CHUNK, false, false);
+    for path in &files {
+        let name = path.strip_prefix(&dir)?.to_string_lossy().into_owned();
+        let Ok(size) = fs::metadata(path).map(|m| m.len()) else {
+            continue;
+        };
+        let offset = state["files"][&name].as_u64().unwrap_or(0);
+        if size == offset {
+            continue;
+        }
+        if size < offset {
+            // Reading a rewritten file again would count its requests twice.
+            state["files"][&name] = json!(size);
+            changed = true;
+            continue;
+        }
+        if budget == 0 {
+            more = true;
+            break;
+        }
+        let (bytes, unread) = complete_lines(path, offset, budget)?;
+        more |= unread;
+        if bytes.is_empty() {
+            continue;
+        }
+        budget = budget.saturating_sub(bytes.len());
+        let offset = offset + bytes.len() as u64;
+        state["files"][&name] = json!(offset);
+        changed = true;
+        for raw in bytes.split(|&b| b == b'\n').filter(|s| !s.is_empty()) {
+            let Ok(line) = serde_json::from_slice::<Value>(raw) else {
+                store::atomic(&paths.state.join(format!("dropped.invalid-{key}")), b"")?;
+                continue;
+            };
+            // A forked session copies the original's files, which are counted there.
+            if line["sessionId"].as_str().is_some_and(|id| id != session) {
+                continue;
+            }
+            let Some(record) = parse(&line, "claude", &session, rid, &mut Value::Null, false)
+            else {
+                continue;
+            };
+            // Content blocks repeat a message; forked subagents copy earlier ones.
+            let id =
+                store::hash(record["native_record_id"].as_str().unwrap_or(""))[..16].to_owned();
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            order.push(id);
+            add_to_group(&mut state["groups"], &record);
+            if state["since"].is_null() {
+                state["since"] = json!(store::now());
+            }
+        }
+    }
+    let due = state["since"]
+        .as_u64()
+        .is_some_and(|since| store::now().saturating_sub(since) >= SUBAGENT_INTERVAL);
+    let mut writes = Vec::new();
+    if due || (run["closed"] == true && !more && !state["since"].is_null()) {
+        let groups = std::mem::replace(&mut state["groups"], json!({}));
+        let records: Vec<Value> = groups
+            .as_object()
+            .into_iter()
+            .flat_map(|groups| groups.values())
+            .map(|group| {
+                let mut record = group.clone();
+                record["run_id"] = json!(rid);
+                record["native_record_id"] = json!(format!("subagents|{}", store::id()));
+                record["stream_id"] = json!(format!("subagents|{session}"));
+                record["counter_epoch"] = json!("subagents-v1");
+                record
+            })
+            .collect();
+        for batch in records.chunks(64) {
+            writes.push(outbox(paths, batch));
+        }
+        state["since"] = Value::Null;
+        changed = true;
+    }
+    let settled = !more && state["since"].is_null();
+    if changed {
+        order.drain(..order.len().saturating_sub(SUBAGENT_SEEN));
+        state["seen"] = json!(order);
+        if writes.is_empty() {
+            store::write(&state_path, &state)?;
+        } else {
+            writes.push((state_path, state));
+            paths.transaction(writes, None)?;
+        }
+    }
+    Ok((more, settled))
+}
+fn add_to_group(groups: &mut Value, record: &Value) {
+    let counters = &record["counters"];
+    let prompt: u64 = ["input", "cache_read", "cache_write_5m", "cache_write_1h"]
+        .iter()
+        .map(|k| n(counters, k))
+        .sum();
+    // Claude's prompt-length prices change above 100,000 or 200,000 tokens.
+    let size = (prompt > 100_000) as u8 + (prompt > 200_000) as u8;
+    let time = record["occurred_at"].as_str().unwrap_or("");
+    let hour = time.get(..13).unwrap_or(time);
+    let key = format!("{hour}|{}|{}|{size}", record["model"], record["pricing"]);
+    let group = &mut groups[&key];
+    if group.is_null() {
+        *group = record.clone();
+        group["pricing"]["prompt_tokens"] = json!(prompt);
+        return;
+    }
+    for (metric, value) in counters.as_object().into_iter().flatten() {
+        group["counters"][metric] =
+            json!(n(&group["counters"], metric) + value.as_u64().unwrap_or(0));
+    }
+    group["pricing"]["prompt_tokens"] = json!(n(&group["pricing"], "prompt_tokens").max(prompt));
+    if group["occurred_at"].as_str().unwrap_or("") < time {
+        group["occurred_at"] = json!(time);
+    }
 }
 
 #[cfg(test)]
@@ -366,5 +551,165 @@ mod tests {
                 .count(),
             2
         );
+    }
+    fn message(id: &str, time: &str, model: &str, cache_read: u64) -> String {
+        json!({"type":"assistant","sessionId":"session","timestamp":time,"requestId":"r",
+            "message":{"id":id,"model":model,"content":"PRIVATE","usage":{
+                "input_tokens":1,"output_tokens":10,"cache_read_input_tokens":cache_read,
+                "service_tier":"standard"}}})
+        .to_string()
+            + "\n"
+    }
+    fn outbox_records(paths: &Paths) -> Vec<Value> {
+        store::files(&paths.state.join("outbox"))
+            .unwrap()
+            .iter()
+            .flat_map(|p| {
+                store::read(p).unwrap()["records"]
+                    .as_array()
+                    .unwrap()
+                    .clone()
+            })
+            .collect()
+    }
+    #[test]
+    fn subagent_requests_are_combined_once_without_mixing_prices() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config: temp.path().join("config"),
+            state: temp.path().join("state"),
+        };
+        paths.prepare().unwrap();
+        let transcript = temp.path().join("session.jsonl");
+        let dir = temp.path().join("session/subagents");
+        fs::create_dir_all(dir.join("workflows/wf_1")).unwrap();
+        let first = message("a", "2026-12-24T08:10:00Z", "opus", 10);
+        let copied = first
+            .replace("\"session\"", "\"original\"")
+            .replace("\"a\"", "\"z\"");
+        fs::write(
+            dir.join("agent-1.jsonl"),
+            [
+                first.as_str(),
+                // Another content block of the same message.
+                &message("a", "2026-12-24T08:10:01Z", "opus", 10),
+                &message("b", "2026-12-24T08:50:00Z", "opus", 20),
+                &message("c", "2026-12-24T09:00:00Z", "opus", 30),
+                &message("d", "2026-12-24T08:20:00Z", "opus", 100_000),
+                &copied,
+            ]
+            .concat(),
+        )
+        .unwrap();
+        // A forked subagent starts with a copy of an earlier message.
+        fs::write(
+            dir.join("workflows/wf_1/agent-2.jsonl"),
+            first.clone() + &message("e", "2026-12-24T08:30:00Z", "haiku", 5),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("notes.jsonl"),
+            message("f", "2026-12-24T08:30:00Z", "x", 1),
+        )
+        .unwrap();
+        let mut run = json!({"run_id":"run","agent":"claude","closed":false});
+        // Recent usage waits, so that it can be combined.
+        assert_eq!(
+            collect_subagents(&paths, &run, &transcript).unwrap(),
+            (false, false)
+        );
+        assert!(outbox_records(&paths).is_empty());
+        run["closed"] = json!(true);
+        assert_eq!(
+            collect_subagents(&paths, &run, &transcript).unwrap(),
+            (false, true)
+        );
+        let mut found: Vec<_> = outbox_records(&paths)
+            .iter()
+            .map(|r| {
+                (
+                    r["model"].as_str().unwrap().to_owned(),
+                    r["occurred_at"].as_str().unwrap().to_owned(),
+                    n(&r["counters"], "output"),
+                    n(&r["counters"], "cache_read"),
+                    n(&r["pricing"], "prompt_tokens"),
+                )
+            })
+            .collect();
+        found.sort();
+        let expected = |model: &str, time: &str, output, read, prompt| {
+            (model.to_owned(), time.to_owned(), output, read, prompt)
+        };
+        assert_eq!(
+            found,
+            [
+                expected("haiku", "2026-12-24T08:30:00Z", 10, 5, 6),
+                expected("opus", "2026-12-24T08:20:00Z", 10, 100_000, 100_001),
+                expected("opus", "2026-12-24T08:50:00Z", 20, 30, 21),
+                expected("opus", "2026-12-24T09:00:00Z", 10, 30, 31),
+            ]
+        );
+        assert!(
+            !json!(outbox_records(&paths))
+                .to_string()
+                .contains("PRIVATE")
+        );
+        // Another run of the same session sends only what is new.
+        let resumed = json!({"run_id":"resumed","agent":"claude","closed":true});
+        assert_eq!(
+            collect_subagents(&paths, &resumed, &transcript).unwrap(),
+            (false, true)
+        );
+        assert_eq!(outbox_records(&paths).len(), 4);
+        let mut bytes = fs::read(dir.join("agent-1.jsonl")).unwrap();
+        bytes.extend(message("g", "2026-12-24T10:00:00Z", "opus", 1).bytes());
+        bytes.extend(b"{\"partial\":");
+        fs::write(dir.join("agent-1.jsonl"), bytes).unwrap();
+        collect_subagents(&paths, &resumed, &transcript).unwrap();
+        let records = outbox_records(&paths);
+        assert_eq!(records.len(), 5);
+        assert_eq!(
+            records.iter().filter(|r| r["run_id"] == "resumed").count(),
+            1
+        );
+    }
+    #[test]
+    fn long_subagent_transcripts_are_read_to_the_end_before_a_run_is_settled() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config: temp.path().join("config"),
+            state: temp.path().join("state"),
+        };
+        paths.prepare().unwrap();
+        let transcript = temp.path().join("session.jsonl");
+        let dir = temp.path().join("session/subagents");
+        fs::create_dir_all(&dir).unwrap();
+        let padding = "x".repeat(CHUNK / 3);
+        for file in 0..3 {
+            let text: String = (0..8)
+                .map(|i| {
+                    message(&format!("{file}-{i}"), "2026-12-24T08:00:00Z", "opus", 1)
+                        + &json!({"type":"user","text":padding}).to_string()
+                        + "\n"
+                })
+                .collect();
+            fs::write(dir.join(format!("agent-{file}.jsonl")), text).unwrap();
+        }
+        let run = json!({"run_id":"run","agent":"claude","closed":true});
+        let mut passes = 1;
+        loop {
+            let (more, settled) = collect_subagents(&paths, &run, &transcript).unwrap();
+            assert_ne!(more, settled);
+            if settled {
+                break;
+            }
+            passes += 1;
+            assert!(passes < 50);
+        }
+        let output: u64 = outbox_records(&paths)
+            .iter()
+            .map(|r| n(&r["counters"], "output"))
+            .sum();
+        assert_eq!(output, 24 * 10);
     }
 }

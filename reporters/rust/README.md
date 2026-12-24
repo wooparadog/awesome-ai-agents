@@ -105,6 +105,11 @@ flowchart LR
   Only appended complete JSONL records are parsed. Backlogs are processed in
   1 MiB chunks with yields between runs; unusually long lines are bounded at
   16 MiB and diagnosed. Closed runs stop reading after their final complete scan.
+- Claude subagents write their own transcripts under `<session>/subagents/`. Their usage is
+  added up by hour, model, billing metadata and prompt size, then sent for the session's
+  current run at most every ten minutes, or when the run ends. Dollar totals can therefore
+  trail a working subagent by that long. Progress is stored per session, with the last
+  4,000 message IDs, so resumed sessions and forked subagents do not count twice.
 - Presence is sent when live-run membership or coverage changes, and at most
   once every five minutes for unchanged live processes. With no live processes,
   the last acknowledged observation is persisted and unchanged scans/heartbeats

@@ -254,6 +254,31 @@ class DaemonTest(unittest.TestCase):
         replacement.replace(transcript)
         self.command('reconcile')
         self.wait(lambda:any(r['native_record_id']=='rotated|request' for r in self.usage()))
+    def test_subagent_usage_is_combined_for_the_open_run_and_never_repeated(self):
+        path=self.dir/'main.jsonl'; path.write_text('')
+        agents=self.dir/'main/subagents'; agents.mkdir(parents=True)
+        def message(i): return json.dumps({'type':'assistant','sessionId':'main','timestamp':'2026-09-10T00:00:%02dZ'%i,'message':{'id':'m%d'%i,'model':'claude-opus-5-6','content':'SECRET','usage':{'input_tokens':1,'output_tokens':i}}})+'\n'
+        def total(): return sum(r['counters']['output'] for r in self.usage())
+        for n in range(3): (agents/f'agent-{n}.jsonl').write_text(message(2*n+1)+message(2*n+2))
+        self.start()
+        self.hook('SessionStart',agent='claude',sid='main',transcript_path=str(path)); self.drain()
+        self.command('reconcile'); time.sleep(.3)
+        self.assertEqual(self.usage(),[]) # Waiting to be combined with later requests.
+        self.stop(kill=True); self.start()
+        self.hook('SessionEnd',agent='claude',sid='main',transcript_path=str(path))
+        self.wait(lambda:self.usage()); self.drain()
+        self.assertEqual(len(self.usage()),1); self.assertEqual(total(),21)
+        self.assertNotIn('SECRET',json.dumps(self.usage()))
+        first=self.usage()[0]['run_id']
+        self.stop(); self.start(); self.command('reconcile'); time.sleep(.3)
+        self.assertEqual(total(),21)
+        # Resuming the session starts another run, which reports only new requests.
+        self.hook('SessionStart',agent='claude',sid='main',transcript_path=str(path)); self.drain()
+        with (agents/'agent-0.jsonl').open('a') as f: f.write(message(7))
+        self.hook('SessionEnd',agent='claude',sid='main',transcript_path=str(path))
+        self.wait(lambda:len(self.usage())==2); self.drain()
+        self.assertEqual(total(),28)
+        self.assertNotEqual(self.usage()[1]['run_id'],first)
     def test_migrates_shell_run_outbox_and_cursor(self):
         shell=ROOT.parent/'shell/reporter.sh'
         (self.dir/'config/background-upload').touch()

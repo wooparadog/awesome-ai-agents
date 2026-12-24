@@ -92,6 +92,9 @@ when the hook fired, including archived sessions. Closed runs that never supplie
 or produced a transcript (for example installation probes) do not block coverage
 of observed transcripts. A missing known transcript still marks coverage incomplete.
 
+This reporter reads only a session's own transcript. Claude subagents write separate
+ones, so their usage needs the [Rust reporter](../rust/README.md).
+
 Modern Codex `token_usage_record` entries report exact per-response usage. Response
 IDs deduplicate retries and copied transcripts, and retain the first request's
 tokens and model changes. Transcript cursors are scoped to each run: resuming a

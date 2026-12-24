@@ -322,6 +322,14 @@ preferences. Metadata is independent of token identity and can enrich retained
 records on replay, but contradictory nonempty fields return 409. See
 [token pricing](pricing.md) for supported combinations and repricing behavior.
 
+A reporter may combine requests into one delta record when they share an agent, model,
+pricing metadata and prompt-length tier. Set `pricing.prompt_tokens` to the integer size
+of the largest prompt, counting cache reads and writes, so that the tier is not chosen
+from the sum. The record needs a unique `native_record_id`, and the reporter must make
+sure that no request is sent twice: the server can no longer recognize it. Use the
+`subagents-v1` epoch for subagent usage, which counts toward the run without changing
+its displayed model.
+
 Successful event/usage responses contain an `accepted` array of event IDs or native
 usage record IDs, respectively. Remove outbox items only after acknowledgement.
 Usage records older than seven days also appear in `ignored`: they are acknowledged
