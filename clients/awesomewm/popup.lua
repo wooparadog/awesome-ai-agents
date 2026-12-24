@@ -16,10 +16,9 @@ local PLACEMENT = { top_middle = "top", bottom_middle = "bottom", middle = "cent
 -- `limit` is the widest a column may get, as a share of the popup.
 local COLUMNS = {
   { key = "marker", align = "center" },
-  -- Left out when no session has a name.
-  { key = "name", limit = 0.3 },
-  -- The end of a long folder name is the part that identifies it.
-  { key = "project", limit = 0.24, ellipsize = "start" },
+  { key = "label", limit = 0.3 },
+  -- Left out when no session has a name, as the label is the project then.
+  { key = "project", limit = 0.24, dim = true, optional = true },
   { key = "status" },
   { key = "age", align = "right", dim = true },
   { key = "model", limit = 0.25, dim = true },
@@ -78,15 +77,15 @@ local function new(opts)
     local max_inner = math.max(1, max_width - 2 * padding)
     local gap = dpi(14, s)
 
-    local named = false
-    for _, group in ipairs(view.groups) do
-      for _, row in ipairs(group.rows) do
-        named = named or row.name ~= nil
-      end
-    end
     local columns = {}
     for _, column in ipairs(COLUMNS) do
-      if named or column.key ~= "name" then
+      local used = not column.optional
+      for _, group in ipairs(view.groups) do
+        for _, row in ipairs(group.rows) do
+          used = used or row[column.key] ~= ""
+        end
+      end
+      if used then
         columns[#columns + 1] = column
       end
     end
@@ -105,15 +104,11 @@ local function new(opts)
           local text = row[column.key]
           if column.key == "marker" then
             text = MARKER[row.state] or "·"
-          elseif column.key == "name" then
-            text, dim = row.name or "–", not row.name
-          elseif column.key == "project" then
-            -- Whichever of the two identifies the session stands out.
-            dim = row.name ~= nil
           end
           cells[c] = textbox(text, {
             align = column.align,
-            ellipsize = column.ellipsize,
+            -- The end of a long folder name is the part that identifies it.
+            ellipsize = (column.key == "project" or column.key == "label" and not row.named) and "start" or "end",
             color = colored and state_color(row.state) or dim and colors.dim or nil,
           })
           local w, h = cells[c]:get_preferred_size(s)
@@ -207,12 +202,16 @@ local function new(opts)
     end
 
     inner = math.min(inner, max_inner)
-    -- Project names take the slack, or give way when there is not enough room, so
-    -- the token column always ends at the right edge.
+    -- The project, or the label without one, takes the slack or gives way when there
+    -- is not enough room, so the token column always ends at the right edge.
+    local flexible
     for c, column in ipairs(columns) do
-      if column.key == "project" and widths[c] then
-        widths[c] = math.max(0, widths[c] + inner - table_width)
+      if column.key == "label" or column.key == "project" then
+        flexible = c
       end
+    end
+    if widths[flexible] then
+      widths[flexible] = math.max(0, widths[flexible] + inner - table_width)
     end
     for g, section in ipairs(sections) do
       for _, cells in ipairs(tables[g]) do

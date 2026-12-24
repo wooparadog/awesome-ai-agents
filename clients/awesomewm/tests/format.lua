@@ -62,8 +62,8 @@ assert(view.groups[1].label == "gamma" and view.groups[2].label == "Alpha" and v
 local beta = view.groups[3]
 assert(ids(beta) == "cx work new old lost", ids(beta))
 assert(beta.sessions == "5 sessions" and beta.tokens == "4k" and view.groups[1].sessions == "1 session")
-assert(beta.rows[1].tokens == "n/a" and beta.rows[1].name == nil)
-assert(beta.rows[2].name == "prod-watch" and beta.rows[2].project == "work")
+assert(beta.rows[1].tokens == "n/a" and beta.rows[1].label == "cx" and beta.rows[1].project == "")
+assert(beta.rows[2].label == "prod-watch" and beta.rows[2].project == "work")
 assert(beta.rows[5].status == "stale" and beta.rows[5].state == "unconfirmed")
 
 assert(#view.today == 2 and view.today[1].label == "claude code")

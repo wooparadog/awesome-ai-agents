@@ -13,7 +13,7 @@ Who is working, who is waiting for you, and what today has cost.
 
 [Get started](#get-started) · [How it works](#how-it-works) · [Web panel](clients/web/README.md) · [AwesomeWM widget](clients/awesomewm/README.md) · [Docs](docs/)
 
-<img src="clients/awesomewm/assets/screenshot.png" width="728" alt="AwesomeWM popup listing agent sessions grouped by machine, with their name, project, state, last activity, model and tokens, above today's cost per agent">
+<img src="clients/awesomewm/assets/screenshot.png" width="720" alt="AwesomeWM popup listing agent sessions grouped by machine, with their name, project, state, last activity, model and tokens, above today's cost per agent">
 
 <sub>The AwesomeWM widget: hover the bar to see every session, grouped by machine. Example data.</sub>
 

@@ -101,13 +101,16 @@ end
 
 local function row(s, usage, now)
   local at = last_activity(s)
+  local named = s.name ~= nil and s.name ~= ""
   local unconfirmed = s.freshness and s.freshness ~= "live"
   return {
     state = unconfirmed and "unconfirmed" or s.state,
     status = unconfirmed and s.freshness or format.STATE_LABEL[s.state] or s.state or "?",
-    -- Set with /rename; most useful when many sessions share a project.
-    name = s.name ~= "" and s.name or nil,
-    project = format.project(s.cwd),
+    -- A name set with /rename tells sessions of one project apart. Without one,
+    -- the project itself is the best label, and is not repeated.
+    label = named and s.name or format.project(s.cwd),
+    project = named and format.project(s.cwd) or "",
+    named = named,
     -- The transcript wins. A hook payload's `model` is the model the session
     -- *started* with and never changes, so a session that switched keeps
     -- reporting the old one for the rest of its life; the transcript records
