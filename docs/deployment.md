@@ -519,3 +519,9 @@ This step replaced only the binary. All five services run it with empty queues. 
 previous binary is `~/.local/bin/ai-agents.before-status-check.20261224`. Requests saved
 by the earlier build lack the new fields; the one stuck window, on ArchDell, was reset
 by hand.
+
+Replaced later the same day, on all five machines, by the build from commit `12ed567`,
+SHA-256 `d9cb87ff23e8634d7e30fb9f0d121065c8fecbb47b2adc058311fd0e14d27e99`. It watches
+Claude's status files, so a highlight clears when the prompt is answered instead of at
+the next one-minute check. Again only the binary changed; the previous one is
+`~/.local/bin/ai-agents.before-status-watch.20261224`.
