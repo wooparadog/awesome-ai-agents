@@ -5,6 +5,8 @@ cost, and reporter health. The collector serves the HTML/CSS/JavaScript from
 `public/` through its Workers Static Assets binding. No frontend build step,
 third-party scripts, fonts, analytics, or runtime framework is required.
 
+![Web panel with example data](assets/screenshot.png)
+
 ## Open the panel
 
 On a configured reporting machine:

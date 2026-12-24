@@ -119,5 +119,5 @@ lua5.4 clients/awesomewm/tests/cloud_smoke.lua http://127.0.0.1:8787 /path/to/re
 
 The smoke test requires a running local collector and a provisioned read token.
 `tests/cloud_live.lua` additionally checks a later hook and usage update. The
-screenshot illustrates the widget; it does not imply that future platform clients
+screenshot uses example data; it does not imply that future platform clients
 already exist.
