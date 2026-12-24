@@ -525,3 +525,25 @@ SHA-256 `d9cb87ff23e8634d7e30fb9f0d121065c8fecbb47b2adc058311fd0e14d27e99`. It w
 Claude's status files, so a highlight clears when the prompt is answered instead of at
 the next one-minute check. Again only the binary changed; the previous one is
 `~/.local/bin/ai-agents.before-status-watch.20261224`.
+
+
+## Session names, Claude 5.6 prices and subagent usage (2026-12-24)
+
+Session names: applied `0020_session_names.sql` and deployed Worker version
+`c51793be-fdd8-41f1-b4cc-c82f2ca9a05b` from commit `f587874`.
+
+The day's cost read about $30 because Claude Opus 5.6 and GPT-6.3 Astra had no price and
+Claude subagents were never read. Deployed Worker version
+`9d4f9b52-0323-4b59-92b9-46e80541d044` from commit `77b4c79`, then applied
+`0021_prices_20261224.sql` and `0022_subagent_usage.sql`. The first repriced the retained
+Opus 5.6 records as a group and queued 572 GPT-6.3 Astra records, which were drained with
+`scripts/reprice-usage.mjs`. Two Opus records that an old Worker instance accepted just
+after the migration were queued again by hand.
+
+Installed the reporter build from commit `77b4c79` on all five machines, SHA-256
+`46c407e3c22623589eede0a9e95b9107089ae5de8f35910de8517e960fbebe9d`. It also carries the
+session names from `f587874`. This step replaced only the binary; the previous one is
+`~/.local/bin/ai-agents.before-subagents.20261224`. The first scan also sends subagent
+usage from the last seven days. Before the rollout, the build was run against copies of
+ArchDell's transcripts for that week with a local collector: 24,149 requests became 543
+records, with totals matching an independent count to within 0.02%.

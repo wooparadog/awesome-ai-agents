@@ -12,11 +12,11 @@ All machines are x86-64 Linux, run as user `wooparadog`, and use
 
 | Machine | Installation ID | Reporter build | Claude hooks | Codex hooks | tmux highlight | Runs after logout | Network |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ArchDell | `desktop` | `d9cb87ff23e8` | Yes | Yes | Yes | No | Proxy, from `reconcile.env` |
-| Karry | `karry` | `d9cb87ff23e8` | Yes | Yes | Yes | Yes | Proxy, from `reporter-network.env` and `proxy_url` |
-| Rain | `rain` | `d9cb87ff23e8` | Yes | Yes | Yes | Yes | Direct |
-| YogaArch | `yoga-arch` | `d9cb87ff23e8` | Yes | Yes | Yes | No | Direct |
-| Jackson-Arch | `jackson-arch` | `d9cb87ff23e8` | Yes | Yes | Yes | Yes | Direct |
+| ArchDell | `desktop` | `46c407e3c226` | Yes | Yes | Yes | No | Proxy, from `reconcile.env` |
+| Karry | `karry` | `46c407e3c226` | Yes | Yes | Yes | Yes | Proxy, from `reporter-network.env` and `proxy_url` |
+| Rain | `rain` | `46c407e3c226` | Yes | Yes | Yes | Yes | Direct |
+| YogaArch | `yoga-arch` | `46c407e3c226` | Yes | Yes | Yes | No | Direct |
+| Jackson-Arch | `jackson-arch` | `46c407e3c226` | Yes | Yes | Yes | Yes | Direct |
 
 The build is the start of the binary's SHA-256. "Runs after logout" is systemd
 user lingering. Network files are in `~/.config/ai-agents/`. "tmux highlight" is
@@ -51,13 +51,14 @@ recreated file has no earlier choice to keep.
 
 | Build | Commit | Change |
 | --- | --- | --- |
+| `46c407e3c226` | `77b4c79` | Count Claude subagent usage; show names given with `/rename` (`f587874`) |
 | `d9cb87ff23e8` | `12ed567` | Clear highlights as soon as a Claude prompt is answered |
 | `f2c2b2317e7e` | `cdb3b8a` | Clear highlights for prompts answered without a hook |
 | `ed41a5776b29` | `69d3cfb` | Highlight tmux windows that need attention |
 | `2410c49bdccd` | `82b3495` | Identify Claude background sessions by their versioned executable |
 | `e25dea2605b8` | `0a7e9c4` | End runs whose agent process was never identified (2026-10-30) |
 
-The previous binary is `~/.local/bin/ai-agents.before-status-watch.20261224`.
+The previous binary is `~/.local/bin/ai-agents.before-subagents.20261224`.
 
 ## Check a machine
 
