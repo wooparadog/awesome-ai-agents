@@ -113,7 +113,7 @@ export function parseOpenAI(markdown) {
   const found = new Set();
   assert(
     markdown.includes(
-      "Short context: ≤272K input tokens. Long context: >272K input tokens.",
+      "requests with up to 272,000 input tokens, including cached input. Above 272,000 input tokens, Long rates apply to all input and output tokens in that request.",
     ),
     "OpenAI context threshold changed; review parser",
   );
@@ -134,8 +134,10 @@ export function parseOpenAI(markdown) {
       section = line;
       tier = "standard";
     }
-    if (["Standard", "Batch", "Flex", "Fast", "Ultrafast"].includes(line)) {
-      tier = line.toLowerCase();
+    // Batch and Flex share one tab and are told apart by a level-four heading.
+    const label = line.replace(/^#### /, "");
+    if (["Standard", "Batch", "Flex", "Fast", "Ultrafast"].includes(label)) {
+      tier = label.toLowerCase();
       heading = "";
     }
     if (line.startsWith("### ")) heading = line;
@@ -211,7 +213,7 @@ export function parseAnthropic(markdown) {
     fast = false;
   assert(
     markdown.includes(
-      "These multipliers stack with other pricing modifiers, including the Batch API discount and data residency.",
+      "Cache multipliers stack with other pricing modifiers, including the Batch API discount and data residency.",
     ),
     "Claude cache stacking policy changed; review parser",
   );

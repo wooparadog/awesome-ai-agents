@@ -1,6 +1,6 @@
 {
-  "version": "2026-11-18",
-  "verified_at": "2026-11-18T00:00:00Z",
+  "version": "2026-12-24",
+  "verified_at": "2026-12-24T00:00:00Z",
   "units": "USD per million tokens",
   "aliases": {
     "gpt-5.6": "gpt-5.6-sol",
@@ -12,7 +12,9 @@
     "claude-sonnet-5.5": "claude-sonnet-5-5",
     "claude-opus-5.5": "claude-opus-5-5",
     "claude-sonnet-4.6": "claude-sonnet-4-6",
-    "claude-haiku-5.5": "claude-haiku-5-5"
+    "claude-haiku-5.5": "claude-haiku-5-5",
+    "claude-sonnet-5.6": "claude-sonnet-5-6",
+    "claude-opus-5.6": "claude-opus-5-6"
   },
   "models": {
     "babbage-002": {
@@ -48,7 +50,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "chatgpt-4o-latest": {
       "provider": "openai",
@@ -200,7 +202,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-fable-5-1": {
       "provider": "anthropic",
@@ -226,7 +228,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-fable-5-2": {
       "provider": "anthropic",
@@ -261,7 +263,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-haiku-4-5": {
       "provider": "anthropic",
@@ -287,7 +289,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-haiku-5-5": {
       "provider": "anthropic",
@@ -328,7 +330,7 @@
       },
       "regional": true,
       "context_threshold": 100000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-mythos-5": {
       "provider": "anthropic",
@@ -354,7 +356,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-mythos-5-1": {
       "provider": "anthropic",
@@ -380,7 +382,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-mythos-5-2": {
       "provider": "anthropic",
@@ -415,7 +417,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-opus-4": {
       "provider": "anthropic",
@@ -441,7 +443,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-opus-4-1": {
       "provider": "anthropic",
@@ -467,7 +469,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-opus-4-5": {
       "provider": "anthropic",
@@ -493,7 +495,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-opus-4-6": {
       "provider": "anthropic",
@@ -519,7 +521,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-opus-4-7": {
       "provider": "anthropic",
@@ -545,7 +547,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-opus-4-8": {
       "provider": "anthropic",
@@ -615,7 +617,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-opus-5-5": {
       "provider": "anthropic",
@@ -650,7 +652,42 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "claude-opus-5-6": {
+      "provider": "anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 4,
+            "cache_write_5m": 5,
+            "cache_write_1h": 8,
+            "cache_read": 0.2,
+            "output": 20
+          }
+        },
+        "fast": {
+          "short": {
+            "input": 8,
+            "output": 40,
+            "cache_read": 0.4,
+            "cache_write_5m": 10,
+            "cache_write_1h": 16
+          }
+        },
+        "batch": {
+          "short": {
+            "input": 2,
+            "output": 10,
+            "cache_read": 0.1,
+            "cache_write_5m": 2.5,
+            "cache_write_1h": 4
+          }
+        }
+      },
+      "regional": true,
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-sonnet-4": {
       "provider": "anthropic",
@@ -758,7 +795,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-sonnet-5": {
       "provider": "anthropic",
@@ -784,7 +821,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "claude-sonnet-5-5": {
       "provider": "anthropic",
@@ -810,7 +847,33 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "claude-sonnet-5-6": {
+      "provider": "anthropic",
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 2,
+            "cache_write_5m": 2.5,
+            "cache_write_1h": 4,
+            "cache_read": 0.1,
+            "output": 10
+          }
+        },
+        "batch": {
+          "short": {
+            "input": 1,
+            "output": 5,
+            "cache_read": 0.05,
+            "cache_write_5m": 1.25,
+            "cache_write_1h": 2
+          }
+        }
+      },
+      "regional": true,
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "davinci-002": {
       "provider": "openai",
@@ -966,7 +1029,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-4.1-mini": {
       "provider": "openai",
@@ -994,7 +1057,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-4.1-nano": {
       "provider": "openai",
@@ -1065,7 +1128,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-4o-2024-05-13": {
       "provider": "openai",
@@ -1119,7 +1182,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5": {
       "provider": "openai",
@@ -1270,7 +1333,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.1": {
       "provider": "openai",
@@ -1306,7 +1369,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.1-codex": {
       "provider": "openai",
@@ -1387,7 +1450,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.2-codex": {
       "provider": "openai",
@@ -1422,7 +1485,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.3-codex": {
       "provider": "openai",
@@ -1444,7 +1507,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.4": {
       "provider": "openai",
@@ -1496,7 +1559,7 @@
       },
       "context_threshold": 272000,
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.4-mini": {
       "provider": "openai",
@@ -1532,7 +1595,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.4-nano": {
       "provider": "openai",
@@ -1561,7 +1624,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.4-pro": {
       "provider": "openai",
@@ -1600,7 +1663,7 @@
       },
       "context_threshold": 272000,
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.5": {
       "provider": "openai",
@@ -1652,7 +1715,7 @@
       },
       "context_threshold": 272000,
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.5-cyber": {
       "provider": "openai",
@@ -1682,7 +1745,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.5-pro": {
       "provider": "openai",
@@ -1713,7 +1776,7 @@
       },
       "context_threshold": 272000,
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.6-cyber": {
       "provider": "openai",
@@ -1729,7 +1792,7 @@
         }
       },
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.6-luna": {
       "provider": "openai",
@@ -1794,7 +1857,7 @@
       },
       "context_threshold": 272000,
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.6-sol": {
       "provider": "openai",
@@ -1802,64 +1865,64 @@
       "tiers": {
         "standard": {
           "short": {
-            "input": 4,
-            "cache_read": 0.4,
-            "cache_write_5m": 5,
-            "output": 20
+            "input": 5,
+            "cache_read": 0.5,
+            "cache_write_5m": 6.25,
+            "output": 30
           },
           "long": {
-            "input": 8,
-            "cache_read": 0.8,
-            "cache_write_5m": 10,
-            "output": 30
+            "input": 10,
+            "cache_read": 1,
+            "cache_write_5m": 12.5,
+            "output": 45
           }
         },
         "batch": {
           "short": {
-            "input": 2,
-            "cache_read": 0.2,
-            "cache_write_5m": 2.5,
-            "output": 10
+            "input": 2.5,
+            "cache_read": 0.25,
+            "cache_write_5m": 3.125,
+            "output": 15
           },
           "long": {
-            "input": 4,
-            "cache_read": 0.4,
-            "cache_write_5m": 5,
-            "output": 15
+            "input": 5,
+            "cache_read": 0.5,
+            "cache_write_5m": 6.25,
+            "output": 22.5
           }
         },
         "flex": {
           "short": {
-            "input": 2,
-            "cache_read": 0.2,
-            "cache_write_5m": 2.5,
-            "output": 10
+            "input": 2.5,
+            "cache_read": 0.25,
+            "cache_write_5m": 3.125,
+            "output": 15
           },
           "long": {
-            "input": 4,
-            "cache_read": 0.4,
-            "cache_write_5m": 5,
-            "output": 15
+            "input": 5,
+            "cache_read": 0.5,
+            "cache_write_5m": 6.25,
+            "output": 22.5
           }
         },
         "fast": {
           "short": {
-            "input": 8,
-            "cache_read": 0.8,
-            "cache_write_5m": 10,
-            "output": 40
+            "input": 10,
+            "cache_read": 1,
+            "cache_write_5m": 12.5,
+            "output": 60
           },
           "long": {
-            "input": 16,
-            "cache_read": 1.6,
-            "cache_write_5m": 20,
-            "output": 60
+            "input": 20,
+            "cache_read": 2,
+            "cache_write_5m": 25,
+            "output": 90
           }
         }
       },
       "context_threshold": 272000,
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-5.6-terra": {
       "provider": "openai",
@@ -1924,7 +1987,7 @@
       },
       "context_threshold": 272000,
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6-astra": {
       "provider": "openai",
@@ -2003,7 +2066,40 @@
       },
       "context_threshold": 272000,
       "regional": true,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "gpt-6-astra-healthcare": {
+      "provider": "openai",
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 10,
+            "output": 50,
+            "cache_read": 1
+          },
+          "long": {
+            "input": 20,
+            "output": 75,
+            "cache_read": 2
+          }
+        },
+        "fast": {
+          "short": {
+            "input": 20,
+            "output": 100,
+            "cache_read": 2
+          },
+          "long": {
+            "input": 40,
+            "output": 150,
+            "cache_read": 4
+          }
+        }
+      },
+      "regional": false,
+      "context_threshold": 272000,
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6-astra-law": {
       "provider": "openai",
@@ -2024,7 +2120,7 @@
       },
       "regional": false,
       "context_threshold": 272000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6-cyber": {
       "provider": "openai",
@@ -2040,13 +2136,14 @@
           "long": {
             "input": 40,
             "output": 150,
-            "cache_read": 4
+            "cache_read": 4,
+            "cache_write_5m": 50
           }
         }
       },
       "regional": false,
       "context_threshold": 272000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6-luna": {
       "provider": "openai",
@@ -2111,7 +2208,42 @@
       },
       "regional": true,
       "context_threshold": 272000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "gpt-6-luna-healthcare": {
+      "provider": "openai",
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 0.1,
+            "output": 0.5,
+            "cache_read": 0.01,
+            "cache_write_5m": 0.125
+          },
+          "long": {
+            "input": 0.2,
+            "output": 0.75,
+            "cache_read": 0.02,
+            "cache_write_5m": 0.25
+          }
+        },
+        "fast": {
+          "short": {
+            "input": 0.2,
+            "output": 1,
+            "cache_read": 0.02
+          },
+          "long": {
+            "input": 0.4,
+            "output": 1.5,
+            "cache_read": 0.04
+          }
+        }
+      },
+      "regional": false,
+      "context_threshold": 272000,
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6-rosalind": {
       "provider": "openai",
@@ -2134,7 +2266,7 @@
       },
       "regional": false,
       "context_threshold": 272000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6-sol": {
       "provider": "openai",
@@ -2199,7 +2331,7 @@
       },
       "regional": true,
       "context_threshold": 272000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6.1-sol": {
       "provider": "openai",
@@ -2278,7 +2410,40 @@
       },
       "regional": true,
       "context_threshold": 272000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "gpt-6.1-sol-healthcare": {
+      "provider": "openai",
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 2,
+            "output": 10,
+            "cache_read": 0.1
+          },
+          "long": {
+            "input": 4,
+            "output": 15,
+            "cache_read": 0.2
+          }
+        },
+        "fast": {
+          "short": {
+            "input": 4,
+            "output": 20,
+            "cache_read": 0.2
+          },
+          "long": {
+            "input": 8,
+            "output": 30,
+            "cache_read": 0.4
+          }
+        }
+      },
+      "regional": false,
+      "context_threshold": 272000,
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6.1-terra": {
       "provider": "openai",
@@ -2343,7 +2508,42 @@
       },
       "regional": true,
       "context_threshold": 272000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "gpt-6.1-terra-healthcare": {
+      "provider": "openai",
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 1,
+            "output": 5,
+            "cache_read": 0.05,
+            "cache_write_5m": 1.25
+          },
+          "long": {
+            "input": 2,
+            "output": 7.5,
+            "cache_read": 0.1,
+            "cache_write_5m": 2.5
+          }
+        },
+        "fast": {
+          "short": {
+            "input": 2,
+            "output": 10,
+            "cache_read": 0.1
+          },
+          "long": {
+            "input": 4,
+            "output": 15,
+            "cache_read": 0.2
+          }
+        }
+      },
+      "regional": false,
+      "context_threshold": 272000,
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6.2-astra": {
       "provider": "openai",
@@ -2408,7 +2608,42 @@
       },
       "regional": true,
       "context_threshold": 272000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "gpt-6.2-astra-healthcare": {
+      "provider": "openai",
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 8,
+            "output": 40,
+            "cache_read": 0.4,
+            "cache_write_5m": 10
+          },
+          "long": {
+            "input": 16,
+            "output": 60,
+            "cache_read": 0.8,
+            "cache_write_5m": 20
+          }
+        },
+        "fast": {
+          "short": {
+            "input": 16,
+            "output": 80,
+            "cache_read": 0.8
+          },
+          "long": {
+            "input": 32,
+            "output": 120,
+            "cache_read": 1.6
+          }
+        }
+      },
+      "regional": false,
+      "context_threshold": 272000,
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6.2-astra-law": {
       "provider": "openai",
@@ -2431,7 +2666,30 @@
       },
       "regional": false,
       "context_threshold": 272000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "gpt-6.2-cyber": {
+      "provider": "openai",
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 40,
+            "output": 200,
+            "cache_read": 2,
+            "cache_write_5m": 50
+          },
+          "long": {
+            "input": 80,
+            "output": 300,
+            "cache_read": 4,
+            "cache_write_5m": 100
+          }
+        }
+      },
+      "regional": false,
+      "context_threshold": 272000,
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-6.2-sol": {
       "provider": "openai",
@@ -2496,7 +2754,151 @@
       },
       "regional": true,
       "context_threshold": 272000,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "gpt-6.2-sol-healthcare": {
+      "provider": "openai",
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 2,
+            "output": 10,
+            "cache_read": 0.1,
+            "cache_write_5m": 2.5
+          },
+          "long": {
+            "input": 4,
+            "output": 15,
+            "cache_read": 0.2,
+            "cache_write_5m": 5
+          }
+        },
+        "fast": {
+          "short": {
+            "input": 4,
+            "output": 20,
+            "cache_read": 0.2
+          },
+          "long": {
+            "input": 8,
+            "output": 30,
+            "cache_read": 0.4
+          }
+        }
+      },
+      "regional": false,
+      "context_threshold": 272000,
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "gpt-6.3-astra": {
+      "provider": "openai",
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 8,
+            "output": 40,
+            "cache_read": 0.4,
+            "cache_write_5m": 10
+          },
+          "long": {
+            "input": 16,
+            "output": 60,
+            "cache_read": 0.8,
+            "cache_write_5m": 20
+          }
+        },
+        "fast": {
+          "short": {
+            "input": 16,
+            "output": 80,
+            "cache_read": 0.8,
+            "cache_write_5m": 20
+          },
+          "long": {
+            "input": 32,
+            "output": 120,
+            "cache_read": 1.6,
+            "cache_write_5m": 40
+          }
+        },
+        "batch": {
+          "short": {
+            "input": 4,
+            "output": 20,
+            "cache_read": 0.2,
+            "cache_write_5m": 5
+          },
+          "long": {
+            "input": 8,
+            "output": 30,
+            "cache_read": 0.4,
+            "cache_write_5m": 10
+          }
+        }
+      },
+      "regional": true,
+      "context_threshold": 272000,
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "gpt-6.3-astra-healthcare": {
+      "provider": "openai",
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 8,
+            "output": 40,
+            "cache_read": 0.4,
+            "cache_write_5m": 10
+          },
+          "long": {
+            "input": 16,
+            "output": 60,
+            "cache_read": 0.8,
+            "cache_write_5m": 20
+          }
+        },
+        "fast": {
+          "short": {
+            "input": 16,
+            "output": 80,
+            "cache_read": 0.8
+          },
+          "long": {
+            "input": 32,
+            "output": 120,
+            "cache_read": 1.6
+          }
+        }
+      },
+      "regional": false,
+      "context_threshold": 272000,
+      "verified_at": "2026-12-24T00:00:00Z"
+    },
+    "gpt-6.3-astra-law": {
+      "provider": "openai",
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "tiers": {
+        "standard": {
+          "short": {
+            "input": 8,
+            "output": 40,
+            "cache_read": 0.4,
+            "cache_write_5m": 10
+          },
+          "long": {
+            "input": 16,
+            "output": 60,
+            "cache_read": 0.8,
+            "cache_write_5m": 20
+          }
+        }
+      },
+      "regional": false,
+      "context_threshold": 272000,
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-rosalind-discovery": {
       "provider": "openai",
@@ -2511,7 +2913,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "gpt-rosalind-research": {
       "provider": "openai",
@@ -2526,7 +2928,7 @@
         }
       },
       "regional": false,
-      "verified_at": "2026-11-18T00:00:00Z"
+      "verified_at": "2026-12-24T00:00:00Z"
     },
     "o1": {
       "provider": "openai",

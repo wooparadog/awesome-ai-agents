@@ -221,6 +221,8 @@ export async function usage(env: Env, who: Identity, payload: Json) {
       if (rawPricing[key] != null && rawPricing[key] !== "")
         pricing[key] = str(rawPricing[key], 64);
     }
+    if (rawPricing.prompt_tokens != null)
+      pricing.prompt_tokens = String(integer(rawPricing.prompt_tokens));
     const rates = resolveRates(
       provider,
       model,

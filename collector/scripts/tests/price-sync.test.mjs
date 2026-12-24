@@ -19,7 +19,7 @@ const openai = [
     "| gpt-other | $1 | - | - | $2 | - | - | - | - |",
     "| gpt-third | $1 | $0.1 | - | $2 | - | - | - | - |",
   ]),
-  "Short context: ≤272K input tokens. Long context: >272K input tokens.",
+  "For models and service tiers with **Long** rates, use **Short** for requests with up to 272,000 input tokens, including cached input. Above 272,000 input tokens, Long rates apply to all input and output tokens in that request.",
 ].join("\n");
 const anthropic = `## Model pricing
 | Model | Base input tokens | 5m cache writes | 1h cache writes | Cache hits and refreshes | Output tokens |
@@ -27,7 +27,7 @@ const anthropic = `## Model pricing
 | Claude Opus 5.5 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok<sup>2</sup> | $20 / MTok |
 | Claude Sonnet 5.5 | $2 / MTok | $2.50 / MTok | $4 / MTok | $0.20 / MTok | $10 / MTok |
 | Claude Haiku 3.5 ([retired](https://example.invalid)) | $0.80 / MTok | $1 / MTok | $1.60 / MTok | $0.08 / MTok | $4 / MTok |
-These multipliers stack with other pricing modifiers, including the Batch API discount and data residency.
+Cache multipliers stack with other pricing modifiers, including the Batch API discount and data residency.
 Claude 4.6 and later models use a 1.1x multiplier on all token pricing categories.
 ### Fast mode pricing
 | Model | Input | Output |
@@ -62,7 +62,7 @@ test("parses explicit OpenAI tiers and context thresholds without inventing miss
   assert.equal(m["gpt-test"].tiers.fast.long.output, 15);
   assert.equal(m["gpt-other"].tiers.standard.short.cache_read, undefined);
   assert.throws(
-    () => parseOpenAI(openai.replace("≤272K", "≤300K")),
+    () => parseOpenAI(openai.replace("up to 272,000", "up to 300,000")),
     /threshold/,
   );
   assert.throws(
@@ -323,7 +323,7 @@ test("maps reordered OpenAI columns by name, including split context rows", () =
     "### Ultrafast list pricing data",
     grouped,
     "| gpt-new | $12.00 | $60.00 | $0.60 | $15.00 | $30.00 | $24.00 | $90.00 | $1.20 | $30.00 | $60.00 |",
-    "Short context: ≤272K input tokens. Long context: >272K input tokens.",
+    "For models and service tiers with **Long** rates, use **Short** for requests with up to 272,000 input tokens, including cached input. Above 272,000 input tokens, Long rates apply to all input and output tokens in that request.",
     "Specialized models",
     "Standard",
     "| Category | Model | Input | Output | Cached input | 30m write | 12h write |\n| --- | --- | --- | --- | --- | --- | --- |",

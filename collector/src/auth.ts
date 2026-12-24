@@ -73,13 +73,9 @@ async function authorize(
   scope: string,
 ): Promise<Identity> {
   if (row.scope !== scope) throw new HttpError(403, "insufficient scope");
-  const rate = await env.DB.prepare(
-    `INSERT INTO rate_limits(token_id,window,count) VALUES(?,?,1)
-    ON CONFLICT(token_id) DO UPDATE SET count=CASE WHEN window=excluded.window THEN count+1 ELSE 1 END,window=excluded.window RETURNING count`,
-  )
-    .bind(row.id, Math.floor(Date.now() / 60000))
-    .first<{ count: number }>();
-  if (rate && rate.count > 600) throw new HttpError(429, "rate limited");
+  // Not D1: a counter there cost about a tenth of the free daily row writes.
+  const { success } = await env.RATE_LIMITER.limit({ key: row.id });
+  if (!success) throw new HttpError(429, "rate limited");
   return {
     id: row.id,
     workspace_id: row.workspace_id,

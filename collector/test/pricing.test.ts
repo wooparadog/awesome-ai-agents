@@ -53,7 +53,7 @@ function total(
   ]).test;
 }
 it.each([
-  ["gpt-5.6-sol", 4, 0.4, 5, 20],
+  ["gpt-5.6-sol", 5, 0.5, 6.25, 30],
   ["gpt-5.6-terra", 2, 0.2, 2.5, 12],
   ["gpt-5.6-luna", 0.2, 0.02, 0.25, 1.2],
   ["gpt-6-astra", 10, 1, 12.5, 50],
@@ -110,7 +110,7 @@ it("uses model-specific fast prices and rejects undocumented tier combinations",
       { input: 1000, output: 1000 },
       { ...direct, service_tier: "fast" },
     ).dollars,
-  ).toBeCloseTo(0.048);
+  ).toBeCloseTo(0.07);
   expect(
     total("gpt-5.5", { input: 272001 }, { ...direct, service_tier: "fast" })
       .priced,
@@ -168,7 +168,7 @@ it("includes both Claude cache TTLs in pricing and prompt length", () => {
   );
 });
 it("matches exact aliases and snapshots without matching unknown family variants", () => {
-  expect(total("gpt-5.6", { input: 1000 }).dollars).toBe(0.004);
+  expect(total("gpt-5.6", { input: 1000 }).dollars).toBe(0.005);
   expect(total("gpt-5.2-2025-12-11", { input: 1000 }).dollars).toBe(0.00175);
   expect(total("claude-sonnet-4-5-20250929", { input: 1000 }).dollars).toBe(
     0.003,
@@ -296,14 +296,14 @@ it("reprices retained contributions and resumed runs once, enriching metadata wi
     priced: true,
     estimated: true,
   });
-  expect(base.cost.codex.dollars).toBeCloseTo(2.43);
+  expect(base.cost.codex.dollars).toBeCloseTo(3.045);
   for (const run of base.agents.codex)
-    expect(run.usage).toMatchObject({ tokens: 301000, dollars: 2.43 });
+    expect(run.usage).toMatchObject({ tokens: 301000, dollars: 3.045 });
   await usage(env, who, {
     records: [{ ...row, pricing: { ...direct, service_tier: "fast" } }],
   });
   expect(await reprice(env)).toBe(1);
-  expect((await snapshot(env, "pricing")).cost.codex.dollars).toBeCloseTo(4.86);
+  expect((await snapshot(env, "pricing")).cost.codex.dollars).toBeCloseTo(6.09);
   await usage(env, who, { records: [row] }); // Older outbox cannot erase metadata.
   expect(await reprice(env)).toBe(0);
   expect((await snapshot(env, "pricing")).cost.codex.tokens).toBe(301000);
@@ -431,7 +431,7 @@ it("does not refresh the verification date of unlisted legacy models", () => {
       "delta",
       { input: 1 },
       direct,
-      Date.parse("2026-11-20T00:00:00Z"),
+      Date.parse("2026-12-26T00:00:00Z"),
     )._estimated,
   ).toBe(0);
   expect(
@@ -444,4 +444,169 @@ it("does not refresh the verification date of unlisted legacy models", () => {
       Date.parse("2026-09-29T00:00:00Z"),
     )._estimated,
   ).toBe(1);
+});
+
+it.each([
+  ["claude-opus-5-6", 4, 0.2, 5, 8, 20],
+  ["claude-sonnet-5-6", 2, 0.1, 2.5, 4, 10],
+])("prices %s", (model, input, read, write5m, write1h, output) => {
+  const value = total(model, {
+    input: 100,
+    cache_read: 100,
+    cache_write_5m: 100,
+    cache_write_1h: 100,
+    output: 100,
+  });
+  expect(value).toMatchObject({ priced: true, estimated: false });
+  expect(value.dollars).toBeCloseTo(
+    (100 * (input + read + write5m + write1h + output)) / 1e6,
+    12,
+  );
+});
+it("selects a combined record's prompt tier from its largest request", () => {
+  const counters = { cache_read: 900000, output: 100 };
+  const price = (prompt_tokens: string) =>
+    total("claude-haiku-5-5", counters, { ...direct, prompt_tokens }).dollars;
+  expect(price("100000")).toBeCloseTo((900000 * 0.01 + 100 * 0.5) / 1e6, 12);
+  expect(price("100001")).toBeCloseTo((900000 * 0.05 + 100 * 2.5) / 1e6, 12);
+});
+
+const opus = (id: string, changes: Record<string, unknown> = {}) => ({
+  run_id: "opus-a",
+  agent: "claude",
+  provider: "anthropic",
+  native_record_id: id,
+  stream_id: id,
+  counter_epoch: "0",
+  model: "claude-opus-5-6",
+  occurred_at: Date.now() - 1000,
+  measurement_kind: "delta",
+  counters: { input: 10, output: 1000, cache_read: 5000, cache_write_1h: 70 },
+  pricing: {
+    service_tier: "standard",
+    speed: "standard",
+    inference_geo: "global",
+  },
+  ...changes,
+});
+async function opusWorkspace(workspace: string) {
+  const who: Identity = {
+    id: workspace,
+    workspace_id: workspace,
+    installation_id: "machine",
+    scope: "write",
+    expires_at: null,
+  };
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)",
+    ).bind(workspace, workspace, Date.now()),
+    env.DB.prepare(
+      "INSERT INTO installations(workspace_id,id,label,created_at) VALUES(?,'machine','machine',?)",
+    ).bind(workspace, Date.now()),
+  ]);
+  const runs = ["a", "b"].map((name) => `${workspace}-${name}`);
+  for (const run of runs)
+    await ingest(env, who, {
+      events: [
+        {
+          event_id: run,
+          installation_id: "machine",
+          execution_id: run,
+          run_id: run,
+          run_generation: 1,
+          sequence: 1,
+          observed_at: Date.now(),
+          agent: "claude",
+          native_session_id: workspace,
+          source_event: "SessionStart",
+          data: {},
+        },
+      ],
+    });
+  return { who, runs };
+}
+const statistics = async (workspace: string) =>
+  (
+    await env.DB.prepare(
+      `SELECT run_id,rates,input,output,cache_read,cache_write_1h,records FROM usage_rollups
+      WHERE workspace_id=? ORDER BY run_id,rates`,
+    )
+      .bind(workspace)
+      .all()
+  ).results;
+
+it.each(["one shared", "a second"])(
+  "migration 0021 reprices Opus 5.6 exactly like the repricer, with %s billing context",
+  async (contexts) => {
+    const workspace = contexts === "a second" ? "bulk-mixed" : "bulk";
+    const { who, runs } = await opusWorkspace(workspace);
+    const at = (run: string) => ({ run_id: run });
+    // Usage from before the price was added...
+    await usage(env, who, {
+      records: [
+        opus(workspace + 1, at(runs[0])),
+        opus(workspace + 2, at(runs[0])),
+        opus(workspace + 2, at(runs[1])),
+        ...(contexts === "a second"
+          ? [
+              opus(workspace + 3, {
+                ...at(runs[0]),
+                pricing: { service_tier: "standard", speed: "fast" },
+              }),
+            ]
+          : []),
+      ],
+    });
+    const priced = await statistics(workspace);
+    await env.DB.prepare(
+      "UPDATE usage_records SET resolved_rates='{}',pricing_version='2026-11-18' WHERE workspace_id=?",
+    )
+      .bind(workspace)
+      .run();
+    expect((await snapshot(env, workspace)).cost.claude.priced).toBe(false);
+    // ...and a record that arrived between the deployment and the migration.
+    await usage(env, who, { records: [opus(workspace + 4, at(runs[1]))] });
+    const migration = TEST_MIGRATIONS.find((m) => m.name.startsWith("0021_"))!;
+    await env.DB.batch(migration.queries.map((q) => env.DB.prepare(q)));
+    const queued = await reprice(env);
+    expect(queued).toBe(contexts === "a second" ? 3 : 0);
+    const cost = (await snapshot(env, workspace)).cost.claude;
+    expect(cost.priced).toBe(true);
+    const each = (10 * 4 + 1000 * 20 + 5000 * 0.2 + 70 * 8) / 1e6;
+    expect(cost.dollars).toBeCloseTo(
+      each * (contexts === "a second" ? 5 : 3),
+      12,
+    );
+    // Removing the late record leaves exactly the originally priced statistics.
+    await env.DB.prepare(
+      "DELETE FROM usage_contributions WHERE workspace_id=? AND id=(SELECT id FROM usage_records WHERE workspace_id=? AND native_record_id=?)",
+    )
+      .bind(workspace, workspace, workspace + 4)
+      .run();
+    expect(await statistics(workspace)).toEqual(priced);
+  },
+);
+it("counts subagent usage without changing the session's displayed model", async () => {
+  const { who, runs } = await opusWorkspace("subagents");
+  const at = { run_id: runs[0] };
+  await usage(env, who, { records: [opus("main", at)] });
+  await usage(env, who, {
+    records: [
+      opus("subagents|1", {
+        ...at,
+        counter_epoch: "subagents-v1",
+        model: "claude-haiku-5-5",
+        occurred_at: Date.now(),
+        counters: { cache_read: 900000 },
+        pricing: { service_tier: "standard", prompt_tokens: 90000 },
+      }),
+    ],
+  });
+  const run = (await snapshot(env, "subagents")).agents.claude.find(
+    (r) => (r.id ?? r.run_id) === runs[0],
+  ) as { usage: { model: string; tokens: number; dollars: number } };
+  expect(run.usage.model).toBe("claude-opus-5-6");
+  expect(run.usage.tokens).toBe(906080);
+  expect(run.usage.dollars).toBeCloseTo(0.0216 + 0.009, 12);
 });

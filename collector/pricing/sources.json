@@ -1,14 +1,14 @@
 {
-  "verified_at": "2026-11-18T00:00:00Z",
-  "catalog_version": "2026-11-18",
+  "verified_at": "2026-12-24T00:00:00Z",
+  "catalog_version": "2026-12-24",
   "sources": {
     "openai": {
       "url": "https://developers.openai.com/api/docs/pricing.md",
-      "sha256": "427698a0c4f1cf4abb2569cb0f9a4ca7fcacfa2f45d61a75f221f0b590ac5114"
+      "sha256": "6afeb283f6b6c552a91a5157be8b1c81dc9090d0f189e1f7ad8988fbf4917030"
     },
     "anthropic": {
       "url": "https://platform.claude.com/docs/en/about-claude/pricing.md",
-      "sha256": "048ccb65c7aa39a16f8475d92bec1730bc9e42c63b79085e2f0f1e6e5f867cd1"
+      "sha256": "04f664dbf11c8bcafb8317f951666f3b4d736c542b754cb82b47c92933d7d5c2"
     },
     "feed": {
       "url": "https://www.llm-prices.com/current-v1.json",
@@ -16,5 +16,5 @@
       "updated_at": "2026-11-10"
     }
   },
-  "rules_sha256": "a8fafad369d9b480f980a8aecbb6b167b712cdce5e22525a66d48d50c1dc56d7"
+  "rules_sha256": "d56182e2a05e2b60f4bc545571675d4163ed620004c28a6071bfccba28ff2eb1"
 }

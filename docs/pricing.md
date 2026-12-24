@@ -5,9 +5,9 @@ or provider invoices. Tool calls, hosted containers, storage, taxes, credits,
 private discounts, and subscription allowances are not included.
 
 `collector/pricing/catalog.json` is the pricing snapshot, refreshed on
-November 18, 2026 from both provider pages. It includes GPT-6.2 Astra/Sol,
-GPT-6.1 Sol/Terra, GPT-6 Astra/Sol/Luna, the GPT-6 cyber, Rosalind, and law
-configurations, Claude Opus/Sonnet/Haiku 5.5, Claude Fable/Mythos 5.2, and the
+December 24, 2026 from both provider pages. It includes GPT-6.3 Astra, GPT-6.2 Astra/Sol,
+GPT-6.1 Sol/Terra, GPT-6 Astra/Sol/Luna, the GPT-6 cyber, Rosalind, law, and healthcare
+configurations, Claude Opus/Sonnet 5.5 and 5.6, Haiku 5.5, Claude Fable/Mythos 5.2, and the
 existing text-model catalog. The repeatable updater uses the
 [LLM Prices JSON feed](https://www.llm-prices.com/current-v1.json) by default;
 `--official` parses the [OpenAI pricing tables](https://developers.openai.com/api/docs/pricing)
@@ -42,6 +42,9 @@ the catalog through `collector/src/pricing.ts`.
   Claude Sonnet 4/4.5 uses its 200,000-token tier and Claude Haiku 5.5 its
   100,000-token tier; other Claude 4.6 and later models use standard rates
   across their supported context window.
+- A record that combines several requests carries `prompt_tokens`, the largest prompt
+  among them, which selects the tier instead of the summed counters. The Rust reporter
+  never combines requests from different sides of a Claude threshold.
 - Standard, Fast, Ultrafast, Batch, and Flex prices are explicit per-model tables. Missing
   combinations remain unpriced. In particular, Fast is not one universal
   multiplier, and Claude Priority capacity is not treated as OpenAI Fast mode.
@@ -66,6 +69,11 @@ Clients display `≈` for estimates and label partial costs. Fully unpriced usag
 does not display a misleading zero-dollar charge. Even when `estimated=false`,
 the result is a published token-rate calculation, not a reconciliation against
 the provider invoice.
+
+A model missing from the catalog is counted in tokens but adds nothing to the dollar
+total, which is then labelled partial. Claude Opus 5.6 was in that state from December 22
+to 24, 2026. When a new model comes into use, refresh the catalog within seven days:
+older records can no longer be repriced.
 
 ## Reporter metadata and upgrades
 

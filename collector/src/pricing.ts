@@ -13,6 +13,8 @@ export type PricingContext = {
   speed?: string;
   inference_geo?: string;
   billing_provider?: string;
+  // Largest prompt in a record that combines several requests.
+  prompt_tokens?: string;
 };
 type Model = {
   provider: string;
@@ -69,11 +71,13 @@ export function resolveRates(
   }
   const prices = m.tiers[tier];
   if (!prices) return {};
-  const prompt =
-    (counts.input || 0) +
-    (counts.cache_read || 0) +
-    (counts.cache_write_5m || 0) +
-    (counts.cache_write_1h || 0);
+  // Prompt-length tiers apply per request, so combined counters cannot select one.
+  const prompt = context.prompt_tokens
+    ? Number(context.prompt_tokens)
+    : (counts.input || 0) +
+      (counts.cache_read || 0) +
+      (counts.cache_write_5m || 0) +
+      (counts.cache_write_1h || 0);
   const long =
     kind === "delta" &&
     m.context_threshold != null &&
