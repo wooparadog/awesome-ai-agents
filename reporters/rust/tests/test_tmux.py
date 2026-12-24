@@ -21,7 +21,9 @@ class TmuxTest(unittest.TestCase):
         self.dir = Path(self.temp.name)
         self.socket = self.dir/'tmux,socket'
         self.env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')}
-        self.env.update(AI_AGENTS_CONFIG_DIR=str(self.dir/'config'), AI_AGENTS_STATE_DIR=str(self.dir/'state'))
+        self.env.update(AI_AGENTS_CONFIG_DIR=str(self.dir/'config'), AI_AGENTS_STATE_DIR=str(self.dir/'state'),
+                        CLAUDE_CONFIG_DIR=str(self.dir/'claude-config'))
+        (self.dir/'claude-config/sessions').mkdir(parents=True)
         self.agents = {}
         self.daemon = None
         self.count = 0
@@ -150,9 +152,41 @@ class TmuxTest(unittest.TestCase):
         self.tmux('send-keys', '-t', codex, 'prompt', 'Enter')
         self.wait(lambda: name(codex) == 'cat')
 
-    def test_killed_agent_is_cleared_by_the_daemon(self):
+    def init(self):
         token = self.dir/'token'; token.write_text('id.'+'a'*43)
         subprocess.run([BIN, 'init', 'http://127.0.0.1:9', 'test', token], env=self.env, check=True, capture_output=True)
+    def status(self, name, status):
+        """What Claude records about itself, for the process in this pane."""
+        out = self.dir/'pid'; self.shell(name, f'echo $$ >"{out}"'); pid = int(out.read_text())
+        start = Path(f'/proc/{pid}/stat').read_text().rsplit(') ', 1)[1].split()[19]
+        (self.dir/f'claude-config/sessions/{pid}.json').write_text(json.dumps({'pid': pid, 'procStart': start, 'status': status}))
+
+    def test_prompt_answered_without_a_hook_is_cleared_by_the_daemon(self):
+        self.init()
+        self.daemon = subprocess.Popen([BIN, 'daemon'], env=self.env, stderr=subprocess.DEVNULL)
+        self.wait((self.dir/'state/daemon.sock').exists)
+        self.agent('answered'); self.agent('open'); self.agent('unknown')
+        # A subagent asked after its parent's turn ended.
+        self.hook('answered', 'Stop')
+        for name in ('answered', 'open'):
+            self.status(name, 'waiting')
+        for name in ('answered', 'open', 'unknown'):
+            self.ask(name, 'x', agent_id='sub')
+        reconcile = lambda: subprocess.run([BIN, 'reconcile'], env=self.env, check=True, capture_output=True)
+        # Past the point where a status is believed. The request stands in for the timer.
+        time.sleep(2.5); reconcile(); time.sleep(.5)
+        for name in ('answered', 'open', 'unknown'):
+            self.assertEqual(self.style(name), PERMISSION, name)
+        self.status('answered', 'idle')
+        reconcile()
+        self.wait(lambda: self.style('answered') == FINISHED)
+        self.assertEqual((self.style('open'), self.style('unknown')), (PERMISSION, PERMISSION))
+        # A later prompt is highlighted again.
+        self.status('answered', 'waiting'); self.ask('answered', 'y')
+        self.assertEqual(self.style('answered'), PERMISSION)
+
+    def test_killed_agent_is_cleared_by_the_daemon(self):
+        self.init()
         self.agent('killed'); self.agent('alive')
         self.ask('killed', 'x'); self.ask('alive', 'x')
         with open(self.agents['killed'][1], 'w') as fifo: fifo.write('kill -9 $$\n')

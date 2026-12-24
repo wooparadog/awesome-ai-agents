@@ -27,6 +27,8 @@ const FINISHED: &str = "finished";
 const LOCK_WAIT: Duration = Duration::from_millis(500);
 const TMUX_WAIT: Duration = Duration::from_millis(800);
 const MAX_PENDING: usize = 64;
+// Claude runs the hook a moment before its status says that it is waiting.
+const STATUS_LAG: u64 = 2000;
 
 /// One unanswered permission request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,6 +38,37 @@ struct Request {
     scope: String,
     /// Digest of the tool call. The call itself is never stored.
     call: String,
+    /// When Claude asked, and the file where it keeps its own status. No hook
+    /// reports an approval, or a prompt that closed because its subagent stopped.
+    #[serde(default)]
+    at: u64,
+    #[serde(default)]
+    status: PathBuf,
+}
+impl Request {
+    /// Whether Claude itself says that it no longer waits for the user. Unknown
+    /// or missing status leaves the request to the hooks.
+    fn answered(&self, fingerprint: &str) -> bool {
+        if self.status.as_os_str().is_empty() || store::now() < self.at + STATUS_LAG {
+            return false;
+        }
+        let Ok(status) = store::read(&self.status) else {
+            return false;
+        };
+        // A process ID can be reused, so its start time has to match as well.
+        let process = format!(":{}:{}", status["pid"], text(&status, "procStart"));
+        let status = text(&status, "status");
+        fingerprint.ends_with(&process) && !status.is_empty() && status != "waiting"
+    }
+}
+/// Claude's status file for a process. Undocumented, so only ever a hint.
+fn status_file(pid: u64) -> PathBuf {
+    env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude")))
+        .map(|dir| dir.join(format!("sessions/{pid}.json")))
+        .unwrap_or_default()
 }
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Agent {
@@ -61,6 +94,7 @@ struct Signal {
     scope: String,
     call: String,
     source: String,
+    status: PathBuf,
 }
 
 fn text<'a>(payload: &'a Value, key: &str) -> &'a str {
@@ -107,6 +141,7 @@ impl Signal {
                 String::new()
             },
             source: text(payload, "source").to_owned(),
+            status: PathBuf::new(),
         })
     }
 }
@@ -126,6 +161,8 @@ impl Agent {
                         session: signal.session.clone(),
                         scope: signal.scope.clone(),
                         call: signal.call.clone(),
+                        at: store::now(),
+                        status: signal.status.clone(),
                     })
                 }
             }
@@ -181,6 +218,11 @@ impl Pane {
             FINISHED
         } else {
             ""
+        }
+    }
+    fn settle(&mut self) {
+        for (print, agent) in &mut self.agents {
+            agent.pending.retain(|r| !r.answered(print));
         }
     }
     fn prune(&mut self) {
@@ -303,8 +345,11 @@ pub fn hook(paths: &Paths, agent: &str, event: &str) -> Result<()> {
         bail!("invalid TMUX_PANE")
     }
     let payload: Value = serde_json::from_reader(io::stdin().lock())?;
-    let signal = Signal::new(agent, event, &payload)?;
+    let mut signal = Signal::new(agent, event, &payload)?;
     let (pid, _) = hooks::ancestor();
+    if signal.claude {
+        signal.status = status_file(pid);
+    }
     let (fingerprint, _) = hooks::process(pid).context("agent process not identified")?;
 
     let dir = directory(paths);
@@ -338,8 +383,9 @@ pub fn hook(paths: &Paths, agent: &str, event: &str) -> Result<()> {
     }
     state.publish(&path)
 }
-/// Clears panes whose agent exited without a SessionEnd hook, and retries updates
-/// tmux did not answer. Reads only local files unless something changed.
+/// Clears requests that Claude no longer waits on and panes whose agent exited
+/// without a SessionEnd hook, and retries updates tmux did not answer. Reads only
+/// local files unless something changed.
 pub fn reconcile(paths: &Paths) -> Result<()> {
     let dir = directory(paths);
     if !dir.is_dir() || store::files(&dir)?.is_empty() {
@@ -353,9 +399,10 @@ pub fn reconcile(paths: &Paths) -> Result<()> {
             fs::remove_file(&path)?;
             continue;
         };
-        let agents = state.agents.len();
+        let before = serde_json::to_value(&state)?;
+        state.settle();
         state.prune();
-        if state.agents.len() != agents || state.value() != state.shown {
+        if serde_json::to_value(&state)? != before || state.value() != state.shown {
             state.publish(&path)?;
         }
     }
@@ -499,5 +546,38 @@ mod tests {
             send(&mut a, "codex", event, json!({"session_id":"other"}));
         }
         assert_eq!(a.pending.len(), 1);
+    }
+    #[test]
+    fn only_a_matching_status_that_no_longer_waits_answers_a_request() {
+        let path = env::temp_dir().join(format!("ai-agents-status-{}", store::id()));
+        let request = |at| Request {
+            session: "s".into(),
+            scope: "sub".into(),
+            call: "c".into(),
+            at,
+            status: path.clone(),
+        };
+        let old = store::now() - STATUS_LAG;
+        assert!(!request(old).answered("boot:7:99"), "no status file");
+        for (status, start, answered) in [
+            (json!("waiting"), "99", false),
+            (json!("busy"), "99", true),
+            (json!("idle"), "99", true),
+            (json!("idle"), "98", false),
+            (json!(null), "99", false),
+        ] {
+            let value = json!({"pid":7,"procStart":start,"status":status});
+            fs::write(&path, value.to_string()).unwrap();
+            assert_eq!(request(old).answered("boot:7:99"), answered, "{value}");
+            assert!(!request(old).answered("boot:17:99"));
+            assert!(!request(store::now()).answered("boot:7:99"), "too early");
+        }
+        fs::write(&path, "{").unwrap();
+        assert!(!request(old).answered("boot:7:99"), "half-written");
+        fs::remove_file(&path).unwrap();
+        // Requests saved by an older build have neither field.
+        let saved = json!({"session":"s","scope":"","call":"c"});
+        let saved: Request = serde_json::from_value(saved).unwrap();
+        assert!(!saved.answered("boot:7:99"));
     }
 }

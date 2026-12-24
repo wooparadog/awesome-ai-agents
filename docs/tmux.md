@@ -109,16 +109,25 @@ and by tool call, so answering one never hides another.
 | What happened | Claude Code | Codex |
 | --- | --- | --- |
 | Approved, and the tool completed | `PostToolUse` | `PostToolUse` |
+| Approved, but the tool is still running | Claude's own status, within about a minute | Not reported |
 | Refused | `Interrupt`, or `PostToolBatch` when refused with feedback or in a subagent | `Interrupt` |
 | Turn over, next prompt, or exit | `Stop`, `StopFailure`, `SubagentStop`, `UserPromptSubmit`, `SessionEnd` | `Stop`, `SubagentStop`, `UserPromptSubmit`, `SessionEnd` |
 
+Claude runs no hook when a prompt is approved, or when a subagent is stopped while its
+prompt is open. As a fallback, the daemon therefore reads `~/.claude/sessions/<pid>.json`
+once a minute while a Claude request is highlighted, and clears the request when Claude
+no longer says it is waiting, wherever it was answered. Claude Code does not document this
+file: without it, or without a running daemon, only the hooks above clear a request.
+
 If an agent is killed without a `SessionEnd`, the daemon clears its pane at its next
-30-second check. Without a running daemon, the next hook in that pane does.
+one-minute check. Without a running daemon, the next hook in that pane does.
 
 ## Limits
 
-- **Neither CLI reports the moment of approval.** The highlight clears when the
+- **Codex does not report the moment of approval.** Its highlight clears when the
   approved tool completes, so it stays during a long-running command.
+- Claude's status covers the whole session. With several prompts open, one that ended
+  without a hook stays highlighted until none is open.
 - Only an agent running inside the pane is marked. Codex sessions hosted by its shared
   background server and Claude background sessions have no pane of their own.
 - A pane on another machine, reached through SSH, is not marked in your local tmux.
