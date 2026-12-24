@@ -86,6 +86,23 @@ function displayName(agent) {
       ? "Claude Code"
       : agent;
 }
+const checkoutFolders = new Set([
+  "master",
+  "main",
+  "dev",
+  "develop",
+  "trunk",
+  "src",
+]);
+// A checkout folder such as "orion/master" is known by its project alone.
+function projectName(cwd) {
+  const parts = String(cwd || "")
+    .split("/")
+    .filter(Boolean);
+  return parts.length > 1 && checkoutFolders.has(parts.at(-1))
+    ? parts.at(-2)
+    : parts.at(-1);
+}
 function cost(usage) {
   if (usage?.available && !usage.priced && !usage.dollars && usage.tokens)
     return "unpriced";
@@ -140,7 +157,7 @@ function updateView() {
   const filtered = runs.filter(
     (r) =>
       (selectedAgent === "all" || r.agent === selectedAgent) &&
-      [r.cwd, r.machine, r.model, r.native_session_id].some((v) =>
+      [r.name, r.cwd, r.machine, r.model, r.native_session_id].some((v) =>
         String(v || "")
           .toLowerCase()
           .includes(query),
@@ -152,14 +169,15 @@ function updateView() {
       const top = node("div", "session-top");
       const title = node("div", "session-title");
       const cwd = r.cwd || "";
-      const project =
-        cwd.split("/").filter(Boolean).at(-1) || "Untitled session";
+      const project = projectName(cwd);
+      // A name set with /rename leads; the project then moves to the details.
+      const place = [r.name && project, r.machine || r.installation_id];
       title.append(
-        node("div", "project", project),
+        node("div", "project", r.name || project || "Untitled session"),
         node(
           "div",
           "session-meta",
-          `${r.machine || r.installation_id} / ${displayName(r.agent)} / ${r.usage?.model || r.model || "model unknown"}`,
+          `${place.filter(Boolean).join(" / ")} / ${displayName(r.agent)} / ${r.usage?.model || r.model || "model unknown"}`,
         ),
       );
       title.title = cwd;

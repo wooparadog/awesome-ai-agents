@@ -69,6 +69,10 @@ beside the state is how long ago the session was last active, as of the last
 update. A machine's token count covers its open sessions; the totals below cover
 the whole reporting day, including sessions that have ended.
 
+Names set with `/rename` in Claude Code lead each row; a dash marks a session without
+one. The column is left out when no session has a name. Checkout folders such as
+`shop/main` are shown as `shop`. Notifications use the name too.
+
 The popup is as wide as its content needs, up to the limit, and shortens long
 project names from the start. It is drawn by the widget itself, so custom
 notification display handlers do not see it.

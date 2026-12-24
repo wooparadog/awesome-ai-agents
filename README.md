@@ -13,7 +13,7 @@ Who is working, who is waiting for you, and what today has cost.
 
 [Get started](#get-started) · [How it works](#how-it-works) · [Web panel](clients/web/README.md) · [AwesomeWM widget](clients/awesomewm/README.md) · [Docs](docs/)
 
-<img src="clients/awesomewm/assets/screenshot.png" width="640" alt="AwesomeWM popup listing agent sessions grouped by machine, with their state, last activity, model and tokens, above today's cost per agent">
+<img src="clients/awesomewm/assets/screenshot.png" width="728" alt="AwesomeWM popup listing agent sessions grouped by machine, with their name, project, state, last activity, model and tokens, above today's cost per agent">
 
 <sub>The AwesomeWM widget: hover the bar to see every session, grouped by machine. Example data.</sub>
 
@@ -35,6 +35,8 @@ of cycling through terminals.
 - **Live, without polling.** Clients hear about changes over a hibernating WebSocket.
 - **Your work stays private.** Prompts, generated text, commands, and tool payloads
   never leave the source machine.
+- **Your own names.** Name a Claude Code session with `/rename` and every viewer
+  shows it. Names that Claude makes up from your conversation are not sent.
 - **Survives outages.** Reporters queue events while offline and retry them safely.
 
 ## See it your way

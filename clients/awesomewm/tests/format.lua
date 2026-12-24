@@ -4,7 +4,7 @@ local format = require("format")
 assert(format.model("claude-opus-5[1m]") == "opus-5")
 assert(format.model("claude-haiku-4-5-20251001") == "haiku-4-5")
 assert(format.model("gpt-6.3-astra") == "gpt-6.3-astra" and format.model(nil) == "?")
-assert(format.project("/code/orion/master") == "orion/master" and format.project("/srv/web") == "web")
+assert(format.project("/code/orion/master") == "orion" and format.project("/srv/web") == "web")
 assert(format.project("") == "?" and format.project("/") == "/")
 assert(format.age(5) == "now" and format.age(125) == "2m" and format.age(7300) == "2h" and format.age(200000) == "2d")
 
@@ -40,7 +40,7 @@ local snap = {
       run("old", "beta", "done", 90),
       run("lost", "beta", "asking", 1, { freshness = "stale" }),
       run("new", "beta", "done", 2),
-      run("work", "beta", "busy", 5),
+      run("work", "beta", "busy", 5, { name = "prod-watch" }),
       run("home", "Alpha", "done", 1),
       run("ask", "gamma", "asking", 3),
     },
@@ -62,7 +62,8 @@ assert(view.groups[1].label == "gamma" and view.groups[2].label == "Alpha" and v
 local beta = view.groups[3]
 assert(ids(beta) == "cx work new old lost", ids(beta))
 assert(beta.sessions == "5 sessions" and beta.tokens == "4k" and view.groups[1].sessions == "1 session")
-assert(beta.rows[1].agent == "codex" and beta.rows[1].tokens == "n/a")
+assert(beta.rows[1].tokens == "n/a" and beta.rows[1].name == nil)
+assert(beta.rows[2].name == "prod-watch" and beta.rows[2].project == "work")
 assert(beta.rows[5].status == "stale" and beta.rows[5].state == "unconfirmed")
 
 assert(#view.today == 2 and view.today[1].label == "claude code")

@@ -7,7 +7,7 @@ format.AGENT_LABEL = { claude = "claude code", codex = "codex" }
 format.STATE_LABEL = { asking = "needs you", busy = "working", done = "done", idle = "idle" }
 -- Whatever is blocked on you comes first.
 local STATE_RANK = { asking = 1, busy = 2, done = 3, idle = 4 }
--- Directory names that say nothing on their own, so the parent comes along.
+-- Directory names that say nothing about the project: the parent does.
 local GENERIC_DIR = {
   master = true,
   main = true,
@@ -55,10 +55,15 @@ function format.project(cwd)
   if not last then
     return "/"
   end
-  -- A bare "master" or ".repo" says nothing about which project it belongs to,
-  -- so keep the parent for those.
-  if (GENERIC_DIR[last] or last:sub(1, 1) == ".") and parts[#parts - 1] then
-    return parts[#parts - 1] .. "/" .. last
+  local parent = parts[#parts - 1]
+  -- A checkout folder such as "orion/master" is known by its project alone.
+  if parent and GENERIC_DIR[last] then
+    return parent
+  end
+  -- ".repo" says nothing about which project it belongs to, but it is not the
+  -- project folder itself either, so keep both.
+  if parent and last:sub(1, 1) == "." then
+    return parent .. "/" .. last
   end
   return last
 end
@@ -66,7 +71,7 @@ end
 -- Claude Code's configured model can carry a variant suffix ("claude-opus-5[1m]")
 -- that transcripts never record. Strip it so the fallback and the transcript
 -- render the same id instead of the column changing after the first turn. The
--- vendor prefix and release date only repeat what the agent column says.
+-- vendor prefix and release date only take up space.
 function format.model(id)
   if not id then
     return "?"
@@ -94,14 +99,15 @@ local function last_activity(s)
   return s.last_activity_at and s.last_activity_at / 1000 or s.updated
 end
 
-local function row(s, agent, usage, now)
+local function row(s, usage, now)
   local at = last_activity(s)
   local unconfirmed = s.freshness and s.freshness ~= "live"
   return {
     state = unconfirmed and "unconfirmed" or s.state,
     status = unconfirmed and s.freshness or format.STATE_LABEL[s.state] or s.state or "?",
+    -- Set with /rename; most useful when many sessions share a project.
+    name = s.name ~= "" and s.name or nil,
     project = format.project(s.cwd),
-    agent = s.agent or agent,
     -- The transcript wins. A hook payload's `model` is the model the session
     -- *started* with and never changes, so a session that switched keeps
     -- reporting the old one for the rest of its life; the transcript records
@@ -141,7 +147,7 @@ end
 -- One group of session rows per machine.
 local function machines(snap, usage_of, now)
   local groups, by_key = {}, {}
-  for agent, runs in pairs(snap.agents or {}) do
+  for _, runs in pairs(snap.agents or {}) do
     for _, s in ipairs(runs) do
       local key = tostring(s.installation_id or s.machine or "")
       local group = by_key[key]
@@ -151,7 +157,7 @@ local function machines(snap, usage_of, now)
         by_key[key] = group
         groups[#groups + 1] = group
       end
-      local r = row(s, agent, s.usage or usage_of(s), now)
+      local r = row(s, s.usage or usage_of(s), now)
       group.rows[#group.rows + 1] = r
       group.used = group.used + (r.used or 0)
     end

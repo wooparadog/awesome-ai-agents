@@ -16,11 +16,12 @@ local PLACEMENT = { top_middle = "top", bottom_middle = "bottom", middle = "cent
 -- `limit` is the widest a column may get, as a share of the popup.
 local COLUMNS = {
   { key = "marker", align = "center" },
-  -- The end of a long name is the part that identifies it.
+  -- Left out when no session has a name.
+  { key = "name", limit = 0.3 },
+  -- The end of a long folder name is the part that identifies it.
   { key = "project", limit = 0.24, ellipsize = "start" },
   { key = "status" },
   { key = "age", align = "right", dim = true },
-  { key = "agent", limit = 0.15, dim = true },
   { key = "model", limit = 0.25, dim = true },
   { key = "tokens", align = "right" },
 }
@@ -77,6 +78,19 @@ local function new(opts)
     local max_inner = math.max(1, max_width - 2 * padding)
     local gap = dpi(14, s)
 
+    local named = false
+    for _, group in ipairs(view.groups) do
+      for _, row in ipairs(group.rows) do
+        named = named or row.name ~= nil
+      end
+    end
+    local columns = {}
+    for _, column in ipairs(COLUMNS) do
+      if named or column.key ~= "name" then
+        columns[#columns + 1] = column
+      end
+    end
+
     -- Create every cell first: a column is as wide as its widest cell in any
     -- group.
     local widths, line_height, tables = {}, 0, {}
@@ -84,11 +98,20 @@ local function new(opts)
       tables[g] = {}
       for r, row in ipairs(group.rows) do
         local cells = {}
-        for c, column in ipairs(COLUMNS) do
+        for c, column in ipairs(columns) do
           -- "done" is the common case; its marker is enough color.
           local colored = column.key == "marker" or column.key == "status" and row.state ~= "done"
           local dim = column.dim or column.key == "status"
-          cells[c] = textbox(column.key == "marker" and (MARKER[row.state] or "·") or row[column.key], {
+          local text = row[column.key]
+          if column.key == "marker" then
+            text = MARKER[row.state] or "·"
+          elseif column.key == "name" then
+            text, dim = row.name or "–", not row.name
+          elseif column.key == "project" then
+            -- Whichever of the two identifies the session stands out.
+            dim = row.name ~= nil
+          end
+          cells[c] = textbox(text, {
             align = column.align,
             ellipsize = column.ellipsize,
             color = colored and state_color(row.state) or dim and colors.dim or nil,
@@ -101,7 +124,7 @@ local function new(opts)
       end
     end
 
-    local table_width = (#COLUMNS - 1) * gap
+    local table_width = (#columns - 1) * gap
     for _, width in pairs(widths) do
       table_width = table_width + width
     end
@@ -186,7 +209,7 @@ local function new(opts)
     inner = math.min(inner, max_inner)
     -- Project names take the slack, or give way when there is not enough room, so
     -- the token column always ends at the right edge.
-    for c, column in ipairs(COLUMNS) do
+    for c, column in ipairs(columns) do
       if column.key == "project" and widths[c] then
         widths[c] = math.max(0, widths[c] + inner - table_width)
       end

@@ -181,7 +181,10 @@ test("renders diverse states safely, filters sessions, and fits phone screens", 
     event({
       agent: "claude",
       source_event: "PermissionRequest",
-      data: { cwd: "/home/dev/platform-api", model: "claude-opus-4-6" },
+      data: {
+        cwd: "/home/dev/platform-api/master",
+        model: "claude-opus-4-6",
+      },
     }),
     event({
       data: { cwd: "/home/dev/dotfiles", model: "gpt-6-astra" },
@@ -195,10 +198,11 @@ test("renders diverse states safely, filters sessions, and fits phone screens", 
   await post(request, "/v1/events", { events: rows });
   await post(request, "/v1/presence", {
     observed_at: Date.now(),
-    runs: rows.slice(0, 3).map((e) => ({
+    runs: rows.slice(0, 3).map((e, i) => ({
       run_id: e.run_id,
       execution_id: e.execution_id,
       sequence: 2,
+      name: i === 0 ? "prod-<b>watch" : null,
     })),
     usage: true,
     dropped: 0,
@@ -207,6 +211,13 @@ test("renders diverse states safely, filters sessions, and fits phone screens", 
   await expect(page.locator("#sessions")).toContainText("platform-api");
   await expect(page.locator("#sessions")).toContainText("needs input");
   expect(await page.locator("#sessions img").count()).toBe(0);
+  // A chosen name leads, as text, with the project in the details.
+  const named = page.locator(".session").filter({ hasText: "prod-<b>watch" });
+  await expect(named.locator(".project")).toHaveText("prod-<b>watch");
+  await expect(named.locator(".session-meta")).toContainText("platform-api / ");
+  await page.locator("#search").fill("prod-");
+  await expect(page.locator(".session")).toHaveCount(1);
+  await page.locator("#search").fill("");
   await page.locator('[data-agent="claude"]').click();
   await expect(page.locator(".session")).toHaveCount(1);
   await page.locator('[data-agent="all"]').click();

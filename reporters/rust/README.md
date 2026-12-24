@@ -92,6 +92,11 @@ flowchart LR
   a network request, and always exit successfully. If the daemon is stopped, its
   next startup consumes the inbox. Prompts, tool arguments, generated content, and
   notification text are never persisted in the inbox or uploaded.
+- For Claude Code, reports the name that you gave a session with `/rename`, read from
+  `~/.claude/sessions/<pid>.json`. The daemon looks every 30 seconds, so a rename shows
+  up without any activity. Names that Claude generated are not sent, because they
+  summarize the conversation. Claude Code does not document this file: if it changes,
+  names disappear and everything else keeps working. Codex sessions have no name.
 - The daemon uses [Tokio's current-thread runtime](https://docs.rs/tokio/latest/tokio/runtime/), one reusable HTTP client, and one
   request in flight. Slow network requests do not block hook intake. It sleeps
   between local wakeups and deadlines rather than polling a work queue continuously.

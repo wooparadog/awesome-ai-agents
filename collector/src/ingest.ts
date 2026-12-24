@@ -102,12 +102,16 @@ export async function presence(env: Env, who: Identity, payload: Json) {
     const r = object(value);
     statements.push(
       env.DB.prepare(
-        `UPDATE session_runs SET last_alive_observed_at=?,presence_received_at=?,presence_sequence=?
+        `UPDATE session_runs SET last_alive_observed_at=?,presence_received_at=?,presence_sequence=?,
+      name=CASE WHEN ? THEN ? ELSE name END
       WHERE workspace_id=? AND installation_id=? AND id=? AND execution_id=? AND ended_at IS NULL AND presence_sequence<?`,
       ).bind(
         time,
         now,
         integer(r.sequence, 1),
+        // Older reporters omit the name; null clears it.
+        Number(r.name !== undefined),
+        optional(r.name, 200),
         who.workspace_id,
         who.installation_id,
         str(r.run_id),

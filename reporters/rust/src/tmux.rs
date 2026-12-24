@@ -2,7 +2,7 @@
 //! needs the user. Entirely local and separate from reporting: nothing here is
 //! queued or uploaded, and every failure leaves the agent unaffected.
 use crate::{
-    hooks,
+    claude, hooks,
     store::{self, Paths},
 };
 use anyhow::{Context, Result, bail};
@@ -67,15 +67,6 @@ impl Request {
         let status = text(&status, "status");
         fingerprint.ends_with(&process) && !status.is_empty() && status != "waiting"
     }
-}
-/// Claude's status file for a process. Undocumented, so only ever a hint.
-fn status_file(pid: u64) -> PathBuf {
-    env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude")))
-        .map(|dir| dir.join(format!("sessions/{pid}.json")))
-        .unwrap_or_default()
 }
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Agent {
@@ -362,7 +353,7 @@ pub fn hook(paths: &Paths, agent: &str, event: &str) -> Result<()> {
     let mut signal = Signal::new(agent, event, &payload)?;
     let (pid, _) = hooks::ancestor();
     if signal.claude {
-        signal.status = status_file(pid);
+        signal.status = claude::status_file(pid);
     }
     let (fingerprint, _) = hooks::process(pid).context("agent process not identified")?;
 

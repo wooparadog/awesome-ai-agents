@@ -150,10 +150,11 @@ A snapshot includes:
 | `usage_complete` | Whether the available reporting coverage is complete |
 
 Run entries include `id`, `session_id`, `execution_id`, `installation_id`, `agent`,
-`native_session_id`, `state`, `machine`, `cwd`, `model`, `freshness`,
+`native_session_id`, `state`, `name`, `machine`, `cwd`, `model`, `freshness`,
 `presence_expires_at`, and per-run `usage`. Optional values may be null. A PID or
 path describes the reporting installation and must never be interpreted as a
-process or path on the viewing machine.
+process or path on the viewing machine. `name` is the name the user chose for the
+session, or null; treat it as untrusted text.
 
 The Rust reporter checks local processes and transcripts every 30 seconds and
 renews presence every five minutes only while live processes remain. Local checks alone make no HTTP request.
@@ -287,7 +288,10 @@ are independent.
 
 Presence bodies include `schema_version`, `observed_at`, `runs`, `usage` (reporting
 capability), and `dropped` (diagnostic count). Each run observation has `run_id`,
-`execution_id`, and an increasing `sequence`. Presence is freshly observed and sent
+`execution_id`, and an increasing `sequence`. It may include `name` (up to 200
+characters): a name that the user chose for the session. Null clears it, and
+omitting it keeps the last one. Never send a name that an agent generated, because
+it summarizes the conversation. A name change is not activity. Presence is freshly observed and sent
 directly; it must not be replayed from the historical outbox to renew a lease.
 Process disappearance is a lifecycle `SessionEnd` observation with an appropriate
 reason, such as `process_gone`. Absence of hooks cannot establish the death of an

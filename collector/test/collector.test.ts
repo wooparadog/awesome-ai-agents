@@ -631,3 +631,48 @@ it("keeps presence live between five-minute checks and expires it after ten minu
   );
   expect(stale.usage_complete).toBe(false);
 });
+
+it("stores the session name reported with presence and lets it be cleared", async () => {
+  const e = event();
+  expect((await send([e])).status).toBe(200);
+  let sequence = 1;
+  const report = (run: Record<string, unknown>) =>
+    request("/v1/presence", "m1", {
+      schema_version: 1,
+      observed_at: Date.now(),
+      runs: [
+        {
+          run_id: e.run_id,
+          execution_id: e.execution_id,
+          sequence: ++sequence,
+          ...run,
+        },
+      ],
+      usage: true,
+      dropped: 0,
+    });
+  const run = async () =>
+    (
+      await (
+        await request("/v1/snapshot")
+      ).json<{
+        agents: Record<
+          string,
+          { id: string; name: string | null; last_activity_at: number }[]
+        >;
+      }>()
+    ).agents.claude.find((r) => r.id === e.run_id)!;
+  expect((await run()).name).toBeNull();
+  expect((await report({ name: "prod-watch" })).status).toBe(200);
+  // Being renamed is not activity.
+  expect(await run()).toMatchObject({
+    name: "prod-watch",
+    last_activity_at: e.observed_at,
+  });
+  // Older reporters do not know the field.
+  expect((await report({})).status).toBe(200);
+  expect((await run()).name).toBe("prod-watch");
+  expect((await report({ name: null })).status).toBe(200);
+  expect((await run()).name).toBeNull();
+  expect((await report({ name: "x".repeat(201) })).status).toBe(400);
+});

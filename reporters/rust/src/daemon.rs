@@ -1,5 +1,5 @@
 use crate::{
-    hooks,
+    claude, hooks,
     store::{self, Paths},
     tmux, usage,
 };
@@ -404,6 +404,22 @@ impl Engine {
         }
         Ok(())
     }
+    // A rename runs no hook, so compare with the names last acknowledged.
+    fn renamed(&self) -> Result<bool> {
+        let Some(reported) = self.last_presence["summary"]["runs"].as_array() else {
+            return Ok(false);
+        };
+        for path in store::files(&self.paths.state.join("runs"))? {
+            let run = store::read(&path)?;
+            if let Some(last) = reported.iter().find(|r| r["run_id"] == run["run_id"])
+                && hooks::live(&run)
+                && last["name"].as_str() != claude::session_name(&run).as_deref()
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
     fn presence_job(&mut self) -> Result<Option<Job>> {
         let mut runs = Vec::new();
         let mut writes = Vec::new();
@@ -411,7 +427,8 @@ impl Engine {
         for path in store::files(&self.paths.state.join("runs"))? {
             let run = store::read(&path)?;
             if hooks::live(&run) {
-                candidates.push((path, run));
+                let name = claude::session_name(&run);
+                candidates.push((path, run, name));
             }
         }
         let now = store::now();
@@ -422,7 +439,7 @@ impl Engine {
         let usage = self.ready && store::files(&self.paths.state.join("outbox"))?.is_empty();
         let dropped = self.dropped()?;
         let summary = json!({"installation":self.installation,"hostname":hostname,"usage":usage,"dropped":dropped,
-            "runs":candidates.iter().map(|(_,run)|json!({"run_id":run["run_id"],"execution_id":run["execution_id"]})).collect::<Vec<_>>()});
+            "runs":candidates.iter().map(|(_,run,name)|json!({"run_id":run["run_id"],"execution_id":run["execution_id"],"name":name})).collect::<Vec<_>>()});
         if self.presence_after != 0 && self.presence_cycle != summary {
             self.presence_after = 0;
         }
@@ -434,14 +451,14 @@ impl Engine {
         }
         self.presence_cycle = summary.clone();
         let end = (self.presence_after + 128).min(candidates.len());
-        for (path, mut run) in candidates
+        for (path, mut run, name) in candidates
             .iter()
             .take(end)
             .skip(self.presence_after)
             .cloned()
         {
             run["sequence"] = json!(run["sequence"].as_u64().unwrap_or(0) + 1);
-            runs.push(json!({"run_id":run["run_id"],"execution_id":run["execution_id"],"sequence":run["sequence"]}));
+            runs.push(json!({"run_id":run["run_id"],"execution_id":run["execution_id"],"sequence":run["sequence"],"name":name}));
             writes.push((path, run));
         }
         self.presence_after = if end < candidates.len() { end } else { 0 };
@@ -783,6 +800,7 @@ pub async fn run(paths: Paths) -> Result<()> {
         }
         if Instant::now() >= next_reconcile {
             engine.begin_scan()?;
+            engine.presence |= engine.renamed()?;
             next_reconcile = Instant::now() + RECONCILE;
             store::write(
                 &paths.state.join("daemon-status.json"),

@@ -74,8 +74,9 @@ local function local_installations()
 end
 
 local function notify_finished(extra, run)
+  local name = run.name or format.AGENT_LABEL[run.agent] or run.agent or "agent"
   naughty.notify(gears.table.crush({
-    title = string.format("%s finished", format.AGENT_LABEL[run.agent] or run.agent or "agent"),
+    title = escape(name) .. " finished",
     text = escape((run.machine or "?") .. " / " .. format.project(run.cwd)),
   }, extra))
 end

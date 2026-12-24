@@ -50,7 +50,7 @@ class DaemonTest(unittest.TestCase):
             def log_message(self, *args): pass
         self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.env = dict(os.environ, AI_AGENTS_CONFIG_DIR=str(self.dir/'config'), AI_AGENTS_STATE_DIR=str(self.dir/'state'), CODEX_HOME=str(self.dir/'codex'), NO_PROXY='127.0.0.1', no_proxy='127.0.0.1')
+        self.env = dict(os.environ, AI_AGENTS_CONFIG_DIR=str(self.dir/'config'), AI_AGENTS_STATE_DIR=str(self.dir/'state'), CODEX_HOME=str(self.dir/'codex'), CLAUDE_CONFIG_DIR=str(self.dir/'claude'), NO_PROXY='127.0.0.1', no_proxy='127.0.0.1')
         token = self.dir/'source.token'
         token.write_text('id.'+'a'*43)
         self.command('init', f'http://127.0.0.1:{self.server.server_port}', 'test', str(token))
@@ -141,6 +141,36 @@ class DaemonTest(unittest.TestCase):
         count=len(self.requests)
         self.command('reconcile'); time.sleep(.2)
         self.assertEqual(len(self.requests),count)
+
+    def test_reports_only_names_chosen_with_rename(self):
+        status=self.dir/f'claude/sessions/{os.getpid()}.json'
+        status.parent.mkdir(parents=True)
+        start=Path('/proc/self/stat').read_text().rsplit(') ',1)[1].split()[19]
+        def name(value, source):
+            status.write_text(json.dumps({'pid':os.getpid(),'procStart':start,'sessionId':'session','name':value,'nameSource':source}))
+        def presence():
+            return [b for p,b in self.requests if p=='/v1/presence' and b['runs']]
+        name('Summary of a SECRET prompt','auto')
+        self.start()
+        self.hook('UserPromptSubmit',agent='claude')
+        self.drain()
+        self.wait(lambda:presence())
+        self.assertIsNone(presence()[-1]['runs'][0]['name'])
+        # A rename runs no hook; the next local check notices it, once.
+        self.command('reconcile'); time.sleep(.3)
+        name('prod-watch','user')
+        self.command('reconcile')
+        self.wait(lambda:presence()[-1]['runs'][0]['name']=='prod-watch')
+        self.wait(lambda:json.loads((self.dir/'state/presence-last.json').read_text())['summary']['runs'][0].get('name')=='prod-watch')
+        count,events=len(self.requests),len(self.events())
+        for _ in range(3):
+            self.command('reconcile'); time.sleep(.08)
+        self.assertEqual(len(self.requests),count)
+        status.unlink()
+        self.command('reconcile')
+        self.wait(lambda:presence()[-1]['runs'][0]['name'] is None)
+        self.assertEqual(len(self.events()),events)
+        self.assertNotIn('SECRET',json.dumps(self.requests))
 
     def test_slow_network_does_not_block_hooks(self):
         self.delay = 1.5

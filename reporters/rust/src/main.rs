@@ -1,3 +1,4 @@
+mod claude;
 mod cli;
 mod daemon;
 mod hooks;
