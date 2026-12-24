@@ -1,7 +1,7 @@
 # Installations
 
 Every machine that reports to the [hosted collector](deployment.md), checked on
-2026-12-23. [deployment.md](deployment.md) keeps the dated rollout history; this
+2026-12-24. [deployment.md](deployment.md) keeps the dated rollout history; this
 page describes the current state, so update it with every reporter rollout.
 Connection details are private and are not recorded here.
 
@@ -12,11 +12,11 @@ All machines are x86-64 Linux, run as user `wooparadog`, and use
 
 | Machine | Installation ID | Reporter build | Claude hooks | Codex hooks | tmux highlight | Runs after logout | Network |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ArchDell | `desktop` | `ed41a5776b29` | Yes | Yes | Yes | No | Proxy, from `reconcile.env` |
-| Karry | `karry` | `ed41a5776b29` | Yes | Yes | Yes | Yes | Proxy, from `reporter-network.env` and `proxy_url` |
-| Rain | `rain` | `ed41a5776b29` | Yes | Yes | Yes | Yes | Direct |
-| YogaArch | `yoga-arch` | `ed41a5776b29` | Yes | Yes | Yes | No | Direct |
-| Jackson-Arch | `jackson-arch` | `ed41a5776b29` | Yes | Yes | Yes | Yes | Direct |
+| ArchDell | `desktop` | `f2c2b2317e7e` | Yes | Yes | Yes | No | Proxy, from `reconcile.env` |
+| Karry | `karry` | `f2c2b2317e7e` | Yes | Yes | Yes | Yes | Proxy, from `reporter-network.env` and `proxy_url` |
+| Rain | `rain` | `f2c2b2317e7e` | Yes | Yes | Yes | Yes | Direct |
+| YogaArch | `yoga-arch` | `f2c2b2317e7e` | Yes | Yes | Yes | No | Direct |
+| Jackson-Arch | `jackson-arch` | `f2c2b2317e7e` | Yes | Yes | Yes | Yes | Direct |
 
 The build is the start of the binary's SHA-256. "Runs after logout" is systemd
 user lingering. Network files are in `~/.config/ai-agents/`. "tmux highlight" is
@@ -48,11 +48,12 @@ recreated file has no earlier choice to keep.
 
 | Build | Commit | Change |
 | --- | --- | --- |
+| `f2c2b2317e7e` | `cdb3b8a` | Clear highlights for prompts answered without a hook |
 | `ed41a5776b29` | `69d3cfb` | Highlight tmux windows that need attention |
 | `2410c49bdccd` | `82b3495` | Identify Claude background sessions by their versioned executable |
 | `e25dea2605b8` | `0a7e9c4` | End runs whose agent process was never identified (2026-10-30) |
 
-The previous binary is `~/.local/bin/ai-agents.before-tmux.20261223`.
+The previous binary is `~/.local/bin/ai-agents.before-status-check.20261224`.
 
 ## Check a machine
 

@@ -506,3 +506,16 @@ binary, hook or service.
 Jackson-Arch was started later the same day and got the same build, hooks and
 both tmux files, with the same backup names. Its service runs the new binary, and
 its existing hooks for both agents kept their content and position.
+
+
+## tmux highlight fallback rollout (2026-12-24)
+
+Installed the build from commit `cdb3b8a` on all five machines, SHA-256
+`f2c2b2317e7e75d67d496aa7131ed1a68612e56d336b12143636e10574db803a`. Windows could stay
+marked when a prompt was answered, or its subagent stopped, without a hook; the daemon
+now [checks Claude's own status](tmux.md#how-a-request-is-cleared) once a minute.
+
+This step replaced only the binary. All five services run it with empty queues. The
+previous binary is `~/.local/bin/ai-agents.before-status-check.20261224`. Requests saved
+by the earlier build lack the new fields; the one stuck window, on ArchDell, was reset
+by hand.
