@@ -82,6 +82,7 @@ struct Engine {
     open_transcripts: HashSet<PathBuf>,
     /// Ended runs whose subagent usage has all been sent.
     subagents_sent: HashSet<String>,
+    codex_subagents: usage::CodexSubagents,
     last_presence: Value,
     presence_cycle: Value,
 }
@@ -227,6 +228,7 @@ impl Engine {
             self.scan_complete = true;
             self.scan
                 .extend(store::files(&self.paths.state.join("runs"))?);
+            self.codex_subagents.refresh(HORIZON);
             self.open_transcripts.clear();
             for path in &self.scan {
                 let run = store::read(path)?;
@@ -317,6 +319,19 @@ impl Engine {
     fn collect_subagents(&mut self, run: &Value, transcript: &Path) -> Result<bool> {
         let closed = run["closed"] == true;
         let id = run["run_id"].as_str().unwrap_or("");
+        if run["agent"] == "codex" {
+            // These keep Codex's response IDs, so they need no combining.
+            let mut more = false;
+            let session = run["native_session_id"].as_str().unwrap_or("");
+            for (thread, path) in self.codex_subagents.of(session) {
+                let mut subagent = run.clone();
+                subagent["native_session_id"] = json!(thread);
+                if path.is_file() {
+                    more |= usage::collect(&self.paths, &subagent, &path)?.1;
+                }
+            }
+            return Ok(more);
+        }
         // Every run of a session shares its subagents. Prefer the one in progress.
         if run["agent"] != "claude"
             || closed
@@ -793,6 +808,7 @@ pub async fn run(paths: Paths) -> Result<()> {
         missing_transcripts: HashMap::new(),
         open_transcripts: HashSet::new(),
         subagents_sent: HashSet::new(),
+        codex_subagents: Default::default(),
         last_presence: store::read(&paths.state.join("presence-last.json")).unwrap_or(Value::Null),
         presence_cycle: Value::Null,
     };

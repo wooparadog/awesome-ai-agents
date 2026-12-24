@@ -2,9 +2,9 @@ use crate::store::{self, Paths};
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::{self, File},
-    io::{Read, Seek, SeekFrom},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
@@ -133,13 +133,79 @@ pub fn parse(
     }
     Some(record)
 }
-pub fn discover(sid: &str) -> Option<PathBuf> {
+fn codex_directories() -> Vec<PathBuf> {
     let home = std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex")
         });
-    let mut dirs = vec![home.join("archived_sessions"), home.join("sessions")];
+    vec![home.join("archived_sessions"), home.join("sessions")]
+}
+/// Codex subagents write their own transcripts, which name the session they belong to.
+#[derive(Default)]
+pub struct CodexSubagents {
+    known: HashMap<PathBuf, Option<(String, String)>>,
+}
+impl CodexSubagents {
+    /// Reads the first line of transcripts that are new since the last call.
+    pub fn refresh(&mut self, horizon: u64) {
+        let mut dirs = codex_directories();
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                let path = entry.path();
+                if kind.is_dir() {
+                    dirs.push(path);
+                } else if kind.is_file()
+                    && path.extension().is_some_and(|e| e == "jsonl")
+                    && !self.known.contains_key(&path)
+                    && entry.metadata().is_ok_and(|m| {
+                        m.modified()
+                            .ok()
+                            .and_then(|t| t.elapsed().ok())
+                            .is_none_or(|age| age.as_millis() as u64 <= horizon)
+                    })
+                    && let Some(owner) = subagent_owner(&path)
+                {
+                    self.known.insert(path, owner);
+                }
+            }
+        }
+    }
+    /// Thread IDs and transcripts of a session's subagents, at any depth.
+    pub fn of(&self, session: &str) -> Vec<(String, PathBuf)> {
+        self.known
+            .iter()
+            .filter_map(|(path, owner)| {
+                let (thread, root) = owner.as_ref()?;
+                (root == session).then(|| (thread.clone(), path.clone()))
+            })
+            .collect()
+    }
+}
+/// None while the first line is incomplete; Some(None) for an ordinary session.
+fn subagent_owner(path: &Path) -> Option<Option<(String, String)>> {
+    let mut line = Vec::new();
+    BufReader::new(File::open(path).ok()?)
+        .take(CHUNK as u64)
+        .read_until(b'\n', &mut line)
+        .ok()?;
+    if line.last() != Some(&b'\n') && line.len() < CHUNK {
+        return None;
+    }
+    let meta = serde_json::from_slice::<Value>(&line).unwrap_or_default();
+    let meta = &meta["payload"];
+    Some((|| {
+        meta["source"]["subagent"].as_object()?;
+        let thread = meta["id"].as_str()?;
+        let root = meta["session_id"].as_str().filter(|root| *root != thread)?;
+        Some((thread.to_owned(), root.to_owned()))
+    })())
+}
+pub fn discover(sid: &str) -> Option<PathBuf> {
+    let mut dirs = codex_directories();
     while let Some(dir) = dirs.pop() {
         let Ok(entries) = fs::read_dir(dir) else {
             continue;

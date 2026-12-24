@@ -315,6 +315,22 @@ class DaemonTest(unittest.TestCase):
         self.assertEqual(self.usage()[0]['native_record_id'],'response')
         self.assertEqual(self.usage()[0]['model'],'gpt-6-astra')
         self.assertEqual(self.usage()[0]['measurement_kind'],'delta')
+    def test_codex_subagent_usage_is_reported_for_its_session(self):
+        folder=self.dir/'codex/sessions/2026/09/10'; folder.mkdir(parents=True)
+        def rollout(thread,source,tokens):
+            meta={'type':'session_meta','payload':{'id':thread,'session_id':'root','source':source}}
+            use={'type':'token_usage_record','timestamp':'2026-09-10T00:00:00Z','payload':{'response_id':'r-'+thread,'thread_id':thread,'model':'m','usage':{'input_tokens':tokens}}}
+            path=folder/f'rollout-{thread}.jsonl'; path.write_text(json.dumps(meta)+'\n'+json.dumps(use)+'\n'); return path
+        spawned=lambda parent:{'subagent':{'thread_spawn':{'parent_thread_id':parent}}}
+        main=rollout('root','cli',1); rollout('child',spawned('root'),2); rollout('grandchild',spawned('child'),4)
+        other=rollout('stranger',spawned('elsewhere'),8); other.write_text(other.read_text().replace('"root"','"elsewhere"'))
+        self.start()
+        self.hook('SessionStart',sid='root',transcript_path=str(main))
+        self.wait(lambda:len(self.usage())==3); self.drain()
+        self.assertEqual({r['native_record_id']:r['counters']['input'] for r in self.usage()},{'r-root':1,'r-child':2,'r-grandchild':4})
+        self.assertEqual(len({r['run_id'] for r in self.usage()}),1)
+        self.command('reconcile'); time.sleep(.2)
+        self.assertEqual(len(self.usage()),3)
     def test_archived_shell_runs_never_reuse_execution_sequences(self):
         shell=ROOT.parent/'shell/reporter.sh'
         (self.dir/'config/background-upload').touch()

@@ -110,6 +110,8 @@ flowchart LR
   current run at most every ten minutes, or when the run ends. Dollar totals can therefore
   trail a working subagent by that long. Progress is stored per session, with the last
   4,000 message IDs, so resumed sessions and forked subagents do not count twice.
+- Codex subagents also write their own transcripts. Their response records are sent
+  individually for the session named in each transcript's first line.
 - Presence is sent when live-run membership or coverage changes, and at most
   once every five minutes for unchanged live processes. With no live processes,
   the last acknowledged observation is persisted and unchanged scans/heartbeats
