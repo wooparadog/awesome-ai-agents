@@ -71,7 +71,8 @@ the whole reporting day, including sessions that have ended.
 
 Sessions that run in tmux are grouped by tmux session, in the order of their windows,
 with the window number in front. A tmux session with an agent that needs you moves to
-the top of the others. Sessions outside tmux stay directly below their machine. This
+the top of the others. One without a name, which tmux only numbers, is shown as
+`tmux 6`; `tmux rename-session -t 6 shop` names it. Sessions outside tmux stay directly below their machine. This
 needs the Rust reporter and works in cloud mode only.
 
 A row starts with the name set with `/rename` in Claude Code or Codex, followed by the project.

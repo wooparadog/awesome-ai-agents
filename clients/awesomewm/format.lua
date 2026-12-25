@@ -151,8 +151,10 @@ end
 local function by_label(a, b)
   if a.asks ~= b.asks then
     return a.asks
-  elseif a.label:lower() ~= b.label:lower() then
-    return a.label:lower() < b.label:lower()
+  end
+  local a_order, b_order = a.order or a.label:lower(), b.order or b.label:lower()
+  if a_order ~= b_order then
+    return a_order < b_order
   end
   return a.key < b.key
 end
@@ -167,6 +169,11 @@ local function sections(rows)
       section = by_name[r.tmux]
       if not section then
         section = { key = r.tmux, label = r.tmux, rows = {}, asks = false }
+        -- tmux numbers a session that got no name; a bare number says nothing.
+        if r.tmux:match("^%d+$") then
+          section.label = "tmux " .. r.tmux
+          section.order = string.format("tmux %20s", r.tmux)
+        end
         by_name[r.tmux] = section
         named[#named + 1] = section
       end

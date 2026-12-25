@@ -95,12 +95,16 @@ view = format.view({
       run("bare", "beta", "done", 1),
       run("quiet", "Alpha", "done", 1),
     },
-    codex = { placed("cx", "02-deploy", 1) },
+    codex = { placed("cx", "02-deploy", 1), placed("ten", "10", 1), placed("two", "2", 1), placed("web", "web", 1) },
   },
   cost = {},
 }, error, now)
 assert(view.groups[1].label == "beta" and view.groups[2].label == "Alpha")
-assert(ids(view.groups[1]) == "bare [9] first ask [01-watch] split w2 w10 [02-deploy] cx", ids(view.groups[1]))
+assert(
+  ids(view.groups[1])
+    == "bare [tmux 9] first ask [01-watch] split w2 w10 [02-deploy] cx [tmux 2] two [tmux 10] ten [web] web",
+  ids(view.groups[1])
+)
 assert(view.groups[1].sections[2].rows[1].window == "0" and view.groups[1].sections[1].rows[1].window == "")
 
 -- Local mode: no machine names, usage looked up per session, scalar totals.
