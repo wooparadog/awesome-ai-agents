@@ -608,3 +608,12 @@ counted twice. First let the object flush (five minutes without uploads), deploy
 Worker, then run on D1: `DROP TRIGGER usage_moved`, recreate `usage_reprice` from
 migration `0021`, and add 1,000,000 to `workspaces.revision` so that viewers accept the
 lower D1 revision as new.
+
+## tmux grouping (2026-12-25)
+
+Applied `0024_tmux.sql`, which adds two empty columns, and deployed Worker version
+`a1be5560-69ad-40ba-9530-96ce69d2d943` from commit `7716122`. Then replaced the reporter
+binary on all five machines, SHA-256
+`b2818aa4b096cd506aeb89ab8a19020a87c984922bc14d918f30b3d5a592d2b1`; the previous one is
+`~/.local/bin/ai-agents.before-tmux.20261225`. Older reporters keep working without tmux
+places. The AwesomeWM popup groups by tmux session from the same commit.

@@ -1,7 +1,7 @@
 # Installations
 
 Every machine that reports to the [hosted collector](deployment.md), checked on
-2026-12-24. [deployment.md](deployment.md) keeps the dated rollout history; this
+2026-12-25. [deployment.md](deployment.md) keeps the dated rollout history; this
 page describes the current state, so update it with every reporter rollout.
 Connection details are private and are not recorded here.
 
@@ -12,11 +12,11 @@ All machines are x86-64 Linux, run as user `wooparadog`, and use
 
 | Machine | Installation ID | Reporter build | Claude hooks | Codex hooks | tmux highlight | Runs after logout | Network |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ArchDell | `desktop` | `cdf20da195f4` | Yes | Yes | Yes | No | Proxy, from `reconcile.env` |
-| Karry | `karry` | `cdf20da195f4` | Yes | Yes | Yes | Yes | Proxy, from `reporter-network.env` and `proxy_url` |
-| Rain | `rain` | `cdf20da195f4` | Yes | Yes | Yes | Yes | Direct |
-| YogaArch | `yoga-arch` | `cdf20da195f4` | Yes | Yes | Yes | No | Direct |
-| Jackson-Arch | `jackson-arch` | `cdf20da195f4` | Yes | Yes | Yes | Yes | Direct |
+| ArchDell | `desktop` | `b2818aa4b096` | Yes | Yes | Yes | No | Proxy, from `reconcile.env` |
+| Karry | `karry` | `b2818aa4b096` | Yes | Yes | Yes | Yes | Proxy, from `reporter-network.env` and `proxy_url` |
+| Rain | `rain` | `b2818aa4b096` | Yes | Yes | Yes | Yes | Direct |
+| YogaArch | `yoga-arch` | `b2818aa4b096` | Yes | Yes | Yes | No | Direct |
+| Jackson-Arch | `jackson-arch` | `b2818aa4b096` | Yes | Yes | Yes | Yes | Direct |
 
 The build is the start of the binary's SHA-256. "Runs after logout" is systemd
 user lingering. Network files are in `~/.config/ai-agents/`. "tmux highlight" is
@@ -51,6 +51,7 @@ recreated file has no earlier choice to keep.
 
 | Build | Commit | Change |
 | --- | --- | --- |
+| `b2818aa4b096` | `7716122` | Report the tmux session and window of each agent |
 | `cdf20da195f4` | `c85f324` | Show names given to Codex sessions with `/rename` |
 | `aaf243a845a8` | `433727c` | Count Codex subagent usage |
 | `46c407e3c226` | `77b4c79` | Count Claude subagent usage; show names given with `/rename` (`f587874`) |
