@@ -111,6 +111,7 @@ local function row(s, usage, now)
     label = named and s.name or format.project(s.cwd),
     project = named and format.project(s.cwd) or "",
     named = named,
+    window = s.tmux_window and tostring(math.floor(s.tmux_window)) or "",
     -- The transcript wins. A hook payload's `model` is the model the session
     -- *started* with and never changes, so a session that switched keeps
     -- reporting the old one for the rest of its life; the transcript records
@@ -123,6 +124,7 @@ local function row(s, usage, now)
     rank = unconfirmed and 5 or STATE_RANK[s.state] or 5,
     at = at or 0,
     id = tostring(s.id or ""),
+    tmux = s.tmux_session and s.tmux_session ~= "" and s.tmux_session or nil,
   }
 end
 
@@ -135,16 +137,52 @@ local function by_urgency(a, b)
   return a.id < b.id
 end
 
--- Machines keep an alphabetical order so they do not jump around while agents
--- work; only one that is blocked on you moves to the top.
-local function by_machine(a, b)
-  local a_asks, b_asks = a.rows[1].rank == 1, b.rows[1].rank == 1
-  if a_asks ~= b_asks then
-    return a_asks
+-- The order of the windows in tmux.
+local function by_window(a, b)
+  local a_window, b_window = tonumber(a.window) or 0, tonumber(b.window) or 0
+  if a_window ~= b_window then
+    return a_window < b_window
+  end
+  return by_urgency(a, b)
+end
+
+-- Machines and tmux sessions keep an alphabetical order so they do not jump around
+-- while agents work; only one that is blocked on you moves to the top.
+local function by_label(a, b)
+  if a.asks ~= b.asks then
+    return a.asks
   elseif a.label:lower() ~= b.label:lower() then
     return a.label:lower() < b.label:lower()
   end
   return a.key < b.key
+end
+
+-- Splits the rows of a machine by tmux session. Rows outside tmux come first, as
+-- below a tmux session they would seem to belong to it.
+local function sections(rows)
+  local outside, named, by_name = { rows = {} }, {}, {}
+  for _, r in ipairs(rows) do
+    local section = outside
+    if r.tmux then
+      section = by_name[r.tmux]
+      if not section then
+        section = { key = r.tmux, label = r.tmux, rows = {}, asks = false }
+        by_name[r.tmux] = section
+        named[#named + 1] = section
+      end
+      section.asks = section.asks or r.rank == 1
+    end
+    section.rows[#section.rows + 1] = r
+  end
+  table.sort(outside.rows, by_urgency)
+  for _, section in ipairs(named) do
+    table.sort(section.rows, by_window)
+  end
+  table.sort(named, by_label)
+  if #outside.rows > 0 then
+    table.insert(named, 1, outside)
+  end
+  return named
 end
 
 -- One group of session rows per machine.
@@ -156,27 +194,30 @@ local function machines(snap, usage_of, now)
       local group = by_key[key]
       if not group then
         -- Local mode does not name the machine: there is only this one.
-        group = { key = key, label = s.machine or "this machine", rows = {}, used = 0 }
+        group = { key = key, label = s.machine or "this machine", rows = {}, used = 0, asks = false }
         by_key[key] = group
         groups[#groups + 1] = group
       end
       local r = row(s, s.usage or usage_of(s), now)
       group.rows[#group.rows + 1] = r
       group.used = group.used + (r.used or 0)
+      group.asks = group.asks or r.rank == 1
     end
   end
   for _, group in ipairs(groups) do
-    table.sort(group.rows, by_urgency)
+    group.sections = sections(group.rows)
     group.sessions = string.format("%d session%s", #group.rows, #group.rows == 1 and "" or "s")
     group.tokens = format.tokens(group.used)
   end
-  table.sort(groups, by_machine)
+  table.sort(groups, by_label)
   return groups
 end
 
--- { groups = { { label, sessions, tokens, rows } }, today = { { label, usage } },
---   total, notes = { { text, urgent } } }
+-- { groups = { { label, sessions, tokens, rows, sections } },
+--   today = { { label, usage } }, total, notes = { { text, urgent } } }
 --
+-- A machine's `sections` hold its rows in display order: { label, rows } per tmux
+-- session, without a label for sessions outside tmux.
 -- Groups cover the sessions open now; `today` covers everything that ran since
 -- the reporting day began, including sessions that have ended.
 -- `usage_of(session)` supplies usage for sessions that do not carry their own.

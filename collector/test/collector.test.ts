@@ -538,7 +538,7 @@ it("keeps presence live between five-minute checks and expires it after ten minu
   expect(stale.usage_complete).toBe(false);
 });
 
-it("stores the session name reported with presence and lets it be cleared", async () => {
+it("stores the name and tmux place reported with presence and lets them be cleared", async () => {
   const e = event();
   expect((await send([e])).status).toBe(200);
   let sequence = 1;
@@ -564,7 +564,13 @@ it("stores the session name reported with presence and lets it be cleared", asyn
       ).json<{
         agents: Record<
           string,
-          { id: string; name: string | null; last_activity_at: number }[]
+          {
+            id: string;
+            name: string | null;
+            tmux_session: string | null;
+            tmux_window: number | null;
+            last_activity_at: number;
+          }[]
         >;
       }>()
     ).agents.claude.find((r) => r.id === e.run_id)!;
@@ -581,4 +587,23 @@ it("stores the session name reported with presence and lets it be cleared", asyn
   expect((await report({ name: null })).status).toBe(200);
   expect((await run()).name).toBeNull();
   expect((await report({ name: "x".repeat(201) })).status).toBe(400);
+
+  const outside = { tmux_session: null, tmux_window: null };
+  expect(await run()).toMatchObject(outside);
+  const place = { session: "01-watch", window: 0 };
+  expect((await report({ name: "kept", tmux: place })).status).toBe(200);
+  const inside = { tmux_session: "01-watch", tmux_window: 0 };
+  expect(await run()).toMatchObject({ ...inside, name: "kept" });
+  expect((await report({})).status).toBe(200);
+  expect(await run()).toMatchObject(inside);
+  for (const tmux of [
+    "01-watch",
+    {},
+    { ...place, session: "x".repeat(201) },
+    { ...place, window: -1 },
+  ])
+    expect((await report({ tmux })).status).toBe(400);
+  expect(await run()).toMatchObject(inside);
+  expect((await report({ tmux: null })).status).toBe(200);
+  expect(await run()).toMatchObject({ ...outside, name: "kept" });
 });

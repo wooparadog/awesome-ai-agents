@@ -1,6 +1,7 @@
 //! Marks the tmux pane an agent runs in, so a status line can show which window
-//! needs the user. Entirely local and separate from reporting: nothing here is
-//! queued or uploaded, and every failure leaves the agent unaffected.
+//! needs the user. The marks are entirely local and separate from reporting, and
+//! every failure leaves the agent unaffected. `Panes` only looks up where an agent
+//! runs; its session and window are reported with presence.
 use crate::{
     claude, hooks,
     store::{self, Paths},
@@ -8,7 +9,7 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use rustix::fs::inotify;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
@@ -269,7 +270,9 @@ fn running(fingerprint: &str) -> bool {
 /// Output of a tmux command, None if tmux refused it, or an error without an answer.
 fn tmux(socket: &str, args: &[&str]) -> Result<Option<String>> {
     let mut child = Command::new("tmux")
-        .args(["-S", socket])
+        // Without -u, tmux replaces other characters than ASCII if the daemon's
+        // locale is not UTF-8.
+        .args(["-u", "-S", socket])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -321,9 +324,9 @@ fn owns(socket: &str, pane: &str, agent: u64) -> bool {
     ) else {
         return false;
     };
-    let Ok(root) = root.parse::<u64>() else {
-        return false;
-    };
+    root.parse().is_ok_and(|root| descends(agent, root))
+}
+fn descends(agent: u64, root: u64) -> bool {
     let mut pid = agent;
     for _ in 0..32 {
         if pid == root {
@@ -336,13 +339,83 @@ fn owns(socket: &str, pane: &str, agent: u64) -> bool {
     }
     false
 }
+// TMUX is "socket,server pid,session"; only the socket may contain commas.
+fn socket(server: &str) -> Option<&str> {
+    server.rsplitn(3, ',').nth(2)
+}
+struct Place {
+    pane: String,
+    root: u64,
+    window: u64,
+    session: String,
+}
+/// Where agents run in tmux. Asks each server once, so keep it for one check only.
+#[derive(Default)]
+pub struct Panes(BTreeMap<String, Option<Vec<Place>>>);
+impl Panes {
+    /// The session and window of an agent, null outside tmux, or None if tmux did
+    /// not answer.
+    pub fn locate(&mut self, pid: u64) -> Option<Value> {
+        let Ok(environ) = fs::read(format!("/proc/{pid}/environ")) else {
+            return Some(Value::Null);
+        };
+        let variable = |name: &str| {
+            environ.split(|b| *b == 0).find_map(|v| {
+                str::from_utf8(v)
+                    .ok()?
+                    .strip_prefix(name)?
+                    .strip_prefix('=')
+            })
+        };
+        let (Some(server), Some(pane)) = (variable("TMUX"), variable("TMUX_PANE")) else {
+            return Some(Value::Null);
+        };
+        let Some(socket) = socket(server) else {
+            return Some(Value::Null);
+        };
+        let places = self
+            .0
+            .entry(socket.to_owned())
+            .or_insert_with(|| places(socket))
+            .as_ref()?;
+        Some(
+            places
+                .iter()
+                .filter(|p| p.pane == pane && descends(pid, p.root))
+                // A window can be linked to several sessions: always name the same one.
+                .min_by_key(|p| (&p.session, p.window))
+                .map_or(
+                    Value::Null,
+                    |p| json!({"session":p.session,"window":p.window}),
+                ),
+        )
+    }
+}
+fn places(socket: &str) -> Option<Vec<Place>> {
+    let format = "#{pane_id} #{pane_pid} #{window_index} #{session_name}";
+    let output = tmux(socket, &["list-panes", "-a", "-F", format]).ok()?;
+    Some(
+        output
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.splitn(4, ' ');
+                Some(Place {
+                    pane: fields.next()?.to_owned(),
+                    root: fields.next()?.parse().ok()?,
+                    window: fields.next()?.parse().ok()?,
+                    session: claude::clean_name(fields.next()?)?,
+                })
+            })
+            .collect(),
+    )
+}
 pub fn hook(paths: &Paths, agent: &str, event: &str) -> Result<()> {
     // Outside tmux there is nothing to mark.
     let (Ok(server), Ok(pane)) = (env::var("TMUX"), env::var("TMUX_PANE")) else {
         return Ok(());
     };
-    // TMUX is "socket,server pid,session"; only the socket may contain commas.
-    let socket = server.rsplitn(3, ',').nth(2).context("invalid TMUX")?;
+    let socket = socket(&server).context("invalid TMUX")?;
     if !pane
         .strip_prefix('%')
         .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))

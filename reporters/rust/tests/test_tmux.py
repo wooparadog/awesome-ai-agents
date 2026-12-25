@@ -1,10 +1,12 @@
 """Black-box tests: real tmux server on a private socket, shells named like agents."""
+import http.server
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 
@@ -230,6 +232,94 @@ class TmuxTest(unittest.TestCase):
         self.assertLess(time.monotonic()-started, 2.5, 'an unresponsive tmux must not hold up a prompt')
         self.assertEqual(self.style('one'), '')
 
+    def test_presence_reports_the_session_and_window(self):
+        presence = []
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                if self.path == '/v1/presence': presence.append(body['runs'])
+                accepted = [e['event_id'] for e in body.get('events', [])]
+                self.send_response(200); self.end_headers()
+                self.wfile.write(json.dumps({'accepted': accepted}).encode())
+            def log_message(self, *args): pass
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        token = self.dir/'source.token'; token.write_text('id.'+'a'*43)
+        # The daemon's own locale and terminal must not matter.
+        env = {k: v for k, v in self.env.items() if not k.startswith(('LC_', 'LANG'))}
+        env.update(LC_ALL='C', NO_PROXY='127.0.0.1', no_proxy='127.0.0.1')
+        def command(*args):
+            subprocess.run([str(BIN), *args], env=env, check=True, capture_output=True, timeout=5)
+        command('init', f'http://127.0.0.1:{server.server_port}', 'test', str(token))
+        def report(name, event='UserPromptSubmit', env=''):
+            path = self.dir/'report.json'; path.write_text(json.dumps({'session_id': name}))
+            self.assertEqual(self.shell(name, f'{env} "{BIN}" hook {self.agents[name][0]} {event} <"{path}"'), '0')
+        def places():
+            return [r['tmux'] for r in presence[-1]] if presence else []
+        def moved(place):
+            command('reconcile')
+            self.wait(lambda: places() == [place])
+        self.agent('one')
+        window = int(self.tmux('display-message', '-p', '-t', 'test:one', '#{window_index}'))
+        self.daemon = subprocess.Popen([str(BIN), 'daemon'], env=env, stderr=subprocess.DEVNULL)
+        self.wait((self.dir/'state/daemon.sock').exists)
+        report('one')
+        self.wait(lambda: places() == [{'session': 'test', 'window': window}])
+        # Neither of these runs a hook; the next local check notices them, once.
+        self.tmux('rename-session', '-t', 'test', 'wätch 1')
+        moved({'session': 'wätch 1', 'window': window})
+        self.tmux('move-window', '-s', 'wätch 1:one', '-t', 'wätch 1:42')
+        moved({'session': 'wätch 1', 'window': 42})
+        saved = self.dir/'state/presence-last.json'
+        self.wait(lambda: json.loads(saved.read_text())['summary']['runs'][0]['tmux']['window'] == 42)
+        count = len(presence)
+        for _ in range(3):
+            command('reconcile'); time.sleep(.08)
+        # A server that does not answer says nothing about the place.
+        pid = int(self.tmux('display-message', '-p', '#{pid}'))
+        os.kill(pid, 19)
+        try:
+            command('reconcile'); time.sleep(1.2)
+        finally:
+            os.kill(pid, 18)
+        command('reconcile'); time.sleep(.2)
+        self.assertEqual(len(presence), count)
+        # Linked to a second session, the window still has one stable place.
+        self.tmux('new-session', '-d', '-s', 'zz', 'cat')
+        self.tmux('link-window', '-s', 'wätch 1:42', '-t', 'zz:7')
+        command('reconcile'); time.sleep(.2)
+        self.assertEqual(len(presence), count)
+    def test_presence_ignores_a_pane_the_agent_only_inherited(self):
+        # As for a Claude background session, whose environment names another pane.
+        other = self.agent('other')
+        binary = self.dir/'claude'
+        agent = subprocess.Popen([str(binary), '-c', 'read line'], stdin=subprocess.PIPE,
+                                 env=dict(self.env, TMUX=f'{self.socket},1,0', TMUX_PANE=other))
+        self.addCleanup(agent.wait); self.addCleanup(agent.stdin.close)
+        start = Path(f'/proc/{agent.pid}/stat').read_text().rsplit(') ', 1)[1].split()[19]
+        boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        self.assertIsNone(self.located(agent.pid, f'{boot}:{agent.pid}:{start}'))
+    def located(self, pid, fingerprint):
+        got = []
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                if self.path == '/v1/presence' and body['runs']: got.append(body['runs'][0])
+                self.send_response(200); self.end_headers(); self.wfile.write(b'{"accepted":[]}')
+            def log_message(self, *args): pass
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        token = self.dir/'source.token'; token.write_text('id.'+'a'*43)
+        env = dict(self.env, NO_PROXY='127.0.0.1', no_proxy='127.0.0.1')
+        subprocess.run([str(BIN), 'init', f'http://127.0.0.1:{server.server_port}', 'test', str(token)], env=env, check=True, capture_output=True)
+        runs = self.dir/'state/runs'; runs.mkdir(parents=True, exist_ok=True)
+        (runs/'run.json').write_text(json.dumps({'run_id': 'r', 'execution_id': 'e', 'agent': 'claude', 'native_session_id': 's',
+                                                 'pid': pid, 'fingerprint': fingerprint, 'closed': False, 'sequence': 1}))
+        self.daemon = subprocess.Popen([str(BIN), 'daemon'], env=env, stderr=subprocess.DEVNULL)
+        self.wait(lambda: got)
+        return got[-1]['tmux']
 
 if __name__ == '__main__':
     unittest.main()

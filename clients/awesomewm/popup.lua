@@ -1,6 +1,7 @@
--- The hover popup: one table of sessions per machine, all sharing the same
--- columns, then today's usage per agent. Columns are measured from the rendered text rather than padded with
--- spaces, so they line up with any font and any project name.
+-- The hover popup: one table of sessions per machine, divided by tmux session and
+-- all sharing the same columns, then today's usage per agent. Columns are measured
+-- from the rendered text rather than padded with spaces, so they line up with any
+-- font and any project name.
 
 local wibox = require("wibox")
 local awful = require("awful")
@@ -16,6 +17,8 @@ local PLACEMENT = { top_middle = "top", bottom_middle = "bottom", middle = "cent
 -- `limit` is the widest a column may get, as a share of the popup.
 local COLUMNS = {
   { key = "marker", align = "center" },
+  -- The tmux window, which only means something below its tmux session.
+  { key = "window", align = "right", dim = true, optional = true },
   { key = "label", limit = 0.3 },
   -- Left out when no session has a name, as the label is the project then.
   { key = "project", limit = 0.24, dim = true, optional = true },
@@ -95,7 +98,7 @@ local function new(opts)
     local widths, line_height, tables = {}, 0, {}
     for g, group in ipairs(view.groups) do
       tables[g] = {}
-      for r, row in ipairs(group.rows) do
+      for _, row in ipairs(group.rows) do
         local cells = {}
         for c, column in ipairs(columns) do
           -- "done" is the common case; its marker is enough color.
@@ -115,7 +118,7 @@ local function new(opts)
           widths[c] = math.min(math.max(widths[c] or 0, w), math.floor(max_inner * (column.limit or 1)))
           line_height = math.max(line_height, h)
         end
-        tables[g][r] = cells
+        tables[g][row] = cells
       end
     end
 
@@ -214,8 +217,14 @@ local function new(opts)
       widths[flexible] = math.max(0, widths[flexible] + inner - table_width)
     end
     for g, section in ipairs(sections) do
-      for _, cells in ipairs(tables[g]) do
-        section:add(table_row(cells))
+      for _, part in ipairs(view.groups[g].sections) do
+        if part.label then
+          local heading = textbox(part.label, { color = colors.dim, bold = true })
+          section:add(wibox.container.margin(heading, 0, 0, dpi(4, s), 0))
+        end
+        for _, row in ipairs(part.rows) do
+          section:add(table_row(tables[g][row]))
+        end
       end
     end
     for _, line in ipairs(stretched) do

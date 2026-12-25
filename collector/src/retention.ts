@@ -72,8 +72,8 @@ export async function retain(env: Env, now = Date.now()): Promise<void> {
       "DELETE FROM events WHERE rowid IN (SELECT rowid FROM events WHERE received_at<? LIMIT 500)",
     ).bind(cutoff),
     env.DB.prepare(
-      `UPDATE session_runs SET cwd=NULL,name=NULL,model=NULL,pid=NULL,usage_model=NULL WHERE rowid IN
-      (SELECT rowid FROM session_runs WHERE ended_at<? AND (cwd IS NOT NULL OR name IS NOT NULL OR model IS NOT NULL OR pid IS NOT NULL OR usage_model IS NOT NULL) LIMIT 500)`,
+      `UPDATE session_runs SET cwd=NULL,name=NULL,tmux_session=NULL,tmux_window=NULL,model=NULL,pid=NULL,usage_model=NULL WHERE rowid IN
+      (SELECT rowid FROM session_runs WHERE ended_at<? AND (cwd IS NOT NULL OR name IS NOT NULL OR tmux_session IS NOT NULL OR model IS NOT NULL OR pid IS NOT NULL OR usage_model IS NOT NULL) LIMIT 500)`,
     ).bind(cutoff),
     env.DB.prepare(
       `DELETE FROM session_runs WHERE rowid IN (SELECT r.rowid FROM session_runs r

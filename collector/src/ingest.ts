@@ -101,10 +101,13 @@ export async function presence(env: Env, who: Identity, payload: Json) {
     ? []
     : list(payload.runs, 128)) {
     const r = object(value);
+    const tmux = r.tmux == null ? null : object(r.tmux);
     statements.push(
       env.DB.prepare(
         `UPDATE session_runs SET last_alive_observed_at=?,presence_received_at=?,presence_sequence=?,
-      name=CASE WHEN ? THEN ? ELSE name END
+      name=CASE WHEN ? THEN ? ELSE name END,
+      tmux_session=CASE WHEN ? THEN ? ELSE tmux_session END,
+      tmux_window=CASE WHEN ? THEN ? ELSE tmux_window END
       WHERE workspace_id=? AND installation_id=? AND id=? AND execution_id=? AND ended_at IS NULL AND presence_sequence<?`,
       ).bind(
         time,
@@ -113,6 +116,11 @@ export async function presence(env: Env, who: Identity, payload: Json) {
         // Older reporters omit the name; null clears it.
         Number(r.name !== undefined),
         optional(r.name, 200),
+        // The same holds for the place in tmux.
+        Number(r.tmux !== undefined),
+        tmux && str(tmux.session),
+        Number(r.tmux !== undefined),
+        tmux && integer(tmux.window),
         who.workspace_id,
         who.installation_id,
         str(r.run_id),

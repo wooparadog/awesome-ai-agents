@@ -154,7 +154,9 @@ Run entries include `id`, `session_id`, `execution_id`, `installation_id`, `agen
 `presence_expires_at`, and per-run `usage`. Optional values may be null. A PID or
 path describes the reporting installation and must never be interpreted as a
 process or path on the viewing machine. `name` is the name the user chose for the
-session, or null; treat it as untrusted text.
+session, or null; treat it as untrusted text. `tmux_session` and `tmux_window` are the
+session name and window number in tmux on the reporting machine, or null outside tmux.
+The name is untrusted text too, and unique only within an installation.
 
 The Rust reporter checks local processes and transcripts every 30 seconds and
 renews presence every five minutes only while live processes remain. Local checks alone make no HTTP request.
@@ -291,7 +293,9 @@ capability), and `dropped` (diagnostic count). Each run observation has `run_id`
 `execution_id`, and an increasing `sequence`. It may include `name` (up to 200
 characters): a name that the user chose for the session. Null clears it, and
 omitting it keeps the last one. Never send a name that an agent generated, because
-it summarizes the conversation. A name change is not activity. Presence is freshly observed and sent
+it summarizes the conversation. A name change is not activity. `tmux` works the
+same way: `{"session": "work", "window": 1}` for an agent in tmux (session up to 200
+characters), null outside tmux, and omitted when unknown. Presence is freshly observed and sent
 directly; it must not be replayed from the historical outbox to renew a lease.
 Process disappearance is a lifecycle `SessionEnd` observation with an appropriate
 reason, such as `process_gone`. Absence of hooks cannot establish the death of an

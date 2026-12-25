@@ -14,7 +14,9 @@ state files and tracing a wrong label, see the [status reference](tmux-status.md
 
 Each can be installed without the others. They share these rules:
 
-- **Local only.** Nothing is queued for or sent to the collector.
+- **Local only.** Nothing is queued for or sent to the collector. (Separately, the
+  reporter's presence names the tmux session and window an agent runs in, so that the
+  AwesomeWM popup can group by them; `Panes` in `tmux.rs` looks them up.)
 - **The agent comes first.** A failure here must never block or change an agent.
 - **The user's tmux configuration stays theirs.** The supplied files set options and one
   naming format; the user decides where the highlight goes.

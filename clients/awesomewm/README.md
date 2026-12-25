@@ -69,6 +69,11 @@ beside the state is how long ago the session was last active, as of the last
 update. A machine's token count covers its open sessions; the totals below cover
 the whole reporting day, including sessions that have ended.
 
+Sessions that run in tmux are grouped by tmux session, in the order of their windows,
+with the window number in front. A tmux session with an agent that needs you moves to
+the top of the others. Sessions outside tmux stay directly below their machine. This
+needs the Rust reporter and works in cloud mode only.
+
 A row starts with the name set with `/rename` in Claude Code or Codex, followed by the project.
 A session without a name starts with its project instead. Checkout folders such as
 `shop/main` are shown as `shop`. Notifications use the name too.

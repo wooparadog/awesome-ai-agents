@@ -102,6 +102,11 @@ flowchart LR
   a name that replaced an earlier one is sent. If you rename a session before Codex has
   titled it, rename it once more. A title that an agent changes with Codex's own
   `set_thread_title` tool looks the same as a rename.
+- Reports the tmux session name and window number an agent runs in, so that the
+  AwesomeWM popup can group by them. No hooks or `--tmux` are needed: the daemon finds
+  the pane in the agent process's environment and asks tmux with the same check, so
+  renaming a session or moving a window shows up within 30 seconds. Window and pane
+  titles are not sent. If tmux does not answer, the last known place is kept.
 - The daemon uses [Tokio's current-thread runtime](https://docs.rs/tokio/latest/tokio/runtime/), one reusable HTTP client, and one
   request in flight. Slow network requests do not block hook intake. It sleeps
   between local wakeups and deadlines rather than polling a work queue continuously.

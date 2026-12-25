@@ -10,7 +10,7 @@ declare const TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
 beforeAll(async () => {
   await applyD1Migrations(
     env.DB,
-    TEST_MIGRATIONS.filter((m) => m.name < "0023"),
+    TEST_MIGRATIONS.filter((m) => !m.name.startsWith("0023")),
   );
 });
 afterEach(() => vi.useRealTimers());

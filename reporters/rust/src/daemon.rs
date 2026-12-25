@@ -455,16 +455,30 @@ impl Engine {
         }
         Ok(())
     }
-    // A rename runs no hook, so compare with the names last acknowledged.
-    fn renamed(&self) -> Result<bool> {
+    /// Where the run is in tmux. While tmux does not answer, that has not changed.
+    fn place(&self, run: &Value, panes: &mut tmux::Panes) -> Value {
+        panes
+            .locate(run["pid"].as_u64().unwrap_or(0))
+            .unwrap_or_else(|| {
+                self.last_presence["summary"]["runs"]
+                    .as_array()
+                    .and_then(|runs| runs.iter().find(|r| r["run_id"] == run["run_id"]))
+                    .map_or(Value::Null, |last| last["tmux"].clone())
+            })
+    }
+    // Renaming a session or moving its window runs no hook, so compare with what
+    // was last acknowledged.
+    fn relabeled(&self) -> Result<bool> {
         let Some(reported) = self.last_presence["summary"]["runs"].as_array() else {
             return Ok(false);
         };
+        let mut panes = tmux::Panes::default();
         for path in store::files(&self.paths.state.join("runs"))? {
             let run = store::read(&path)?;
             if let Some(last) = reported.iter().find(|r| r["run_id"] == run["run_id"])
                 && hooks::live(&run)
-                && last["name"].as_str() != session_name(&run).as_deref()
+                && (last["name"].as_str() != session_name(&run).as_deref()
+                    || last["tmux"] != self.place(&run, &mut panes))
             {
                 return Ok(true);
             }
@@ -475,11 +489,13 @@ impl Engine {
         let mut runs = Vec::new();
         let mut writes = Vec::new();
         let mut candidates = Vec::new();
+        let mut panes = tmux::Panes::default();
         for path in store::files(&self.paths.state.join("runs"))? {
             let run = store::read(&path)?;
             if hooks::live(&run) {
                 let name = session_name(&run);
-                candidates.push((path, run, name));
+                let place = self.place(&run, &mut panes);
+                candidates.push((path, run, name, place));
             }
         }
         let now = store::now();
@@ -490,7 +506,7 @@ impl Engine {
         let usage = self.ready && store::files(&self.paths.state.join("outbox"))?.is_empty();
         let dropped = self.dropped()?;
         let summary = json!({"installation":self.installation,"hostname":hostname,"usage":usage,"dropped":dropped,
-            "runs":candidates.iter().map(|(_,run,name)|json!({"run_id":run["run_id"],"execution_id":run["execution_id"],"name":name})).collect::<Vec<_>>()});
+            "runs":candidates.iter().map(|(_,run,name,place)|json!({"run_id":run["run_id"],"execution_id":run["execution_id"],"name":name,"tmux":place})).collect::<Vec<_>>()});
         if self.presence_after != 0 && self.presence_cycle != summary {
             self.presence_after = 0;
         }
@@ -502,14 +518,14 @@ impl Engine {
         }
         self.presence_cycle = summary.clone();
         let end = (self.presence_after + 128).min(candidates.len());
-        for (path, mut run, name) in candidates
+        for (path, mut run, name, place) in candidates
             .iter()
             .take(end)
             .skip(self.presence_after)
             .cloned()
         {
             run["sequence"] = json!(run["sequence"].as_u64().unwrap_or(0) + 1);
-            runs.push(json!({"run_id":run["run_id"],"execution_id":run["execution_id"],"sequence":run["sequence"],"name":name}));
+            runs.push(json!({"run_id":run["run_id"],"execution_id":run["execution_id"],"sequence":run["sequence"],"name":name,"tmux":place}));
             writes.push((path, run));
         }
         self.presence_after = if end < candidates.len() { end } else { 0 };
@@ -854,7 +870,7 @@ pub async fn run(paths: Paths) -> Result<()> {
         }
         if Instant::now() >= next_reconcile {
             engine.begin_scan()?;
-            engine.presence |= engine.renamed()?;
+            engine.presence |= engine.relabeled()?;
             next_reconcile = Instant::now() + RECONCILE;
             store::write(
                 &paths.state.join("daemon-status.json"),
