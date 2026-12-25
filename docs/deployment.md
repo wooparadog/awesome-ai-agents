@@ -558,9 +558,20 @@ Codex session names followed the same day. All five machines run the build from 
 `c85f324`, SHA-256 `cdf20da195f4867383680b88ce77ac0e774843f45c9ec06d3834481571115767`.
 
 
-## Moving usage evidence to the Durable Object (not deployed yet)
+## Moving usage evidence to the Durable Object (2026-12-25)
 
-Migration `0023_usage_buffer.sql` and its Worker must be deployed in this order, from
+Deployed at 08:07, just after the daily quota reset, as Worker version `4d142ea9`; uploads
+were refused for about eight seconds. The first upload copied about 12,000 records in one
+call (586 ms of CPU), and no daily total fell. Version `5b6f48ed` followed at 10:44: the
+flush had scanned every retained run once per changed run, 6,701 rows read for 7 runs, and
+now reads about 50.
+
+From 08:08 to 12:13, 2,118 usage records in 654 uploads cost D1 673 written rows in 41
+flushes, instead of about 31,000 at the previous 13 per record and six per upload. The
+Durable Object wrote 4,145 rows for them, not counting its alarms and state. No request or
+hourly job failed. Hook events are now the largest D1 cost: 841 events at about 15 rows.
+
+Migration `0023_usage_buffer.sql` and its Worker had to be deployed in this order, from
 `collector/`. Reporters need no update; they keep and retry uploads that fail meanwhile.
 
 ```sh
