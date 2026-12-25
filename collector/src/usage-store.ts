@@ -568,8 +568,11 @@ export class UsageStore {
       buckets.filter((b) => !b.records),
     );
     add(
-      `UPDATE session_runs SET usage_model=${field("model")},usage_observed_at=${field("observed_at")}
-      FROM json_each(?2) j WHERE workspace_id=?1 AND session_runs.id=${field("run_id")} AND ${current}`,
+      // Found by key first; joined directly, D1 scans every run of the workspace.
+      `WITH changed AS MATERIALIZED (SELECT r.rowid AS target,${field("model")} AS model,${field("observed_at")} AS observed_at
+      FROM json_each(?2) j CROSS JOIN session_runs r WHERE r.workspace_id=?1 AND r.id=${field("run_id")})
+      UPDATE session_runs SET usage_model=changed.model,usage_observed_at=changed.observed_at
+      FROM changed WHERE session_runs.rowid=changed.target AND ${current}`,
       runs,
     );
     let results: D1Result[];
